@@ -65,6 +65,9 @@ app = FastAPI(title="BreachWatch API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
 # --------------------------------------------------------------------------
+
+
+
 def _conn():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH, timeout=30)
@@ -76,6 +79,8 @@ _LOCK = threading.Lock()
 
 conn = _conn  # alias
 
+
+conn = _conn  # compat alias (self-serve IP guard)
 
 def migrate():
     with conn() as c:
@@ -304,7 +309,9 @@ def exposure_audit(domain: str, include_ct: bool = False) -> dict:
     out["tls"] = tls_info(domain)
     posture, notes = [], []
     if not out["mx"]: posture.append("no-mx"), notes.append("domain receives no mail (parked or misconfigured)")
-    if out["mx"] and not out["spf_present"]: posture.append("no-spf"), notes.append("inbound spoofing of your domain is possible")
+    if not out["spf_present"]:
+        posture.append("no-spf")
+        notes.append("inbound spoofing possible" if out["mx"] else "no SPF and no MX (parked domain)")
     if out["mx"] and not out["dmarc_record"]: posture.append("no-dmarc"), notes.append("no DMARC policy — spoofed-mail risk elevated")
     if out["tls"].get("expiring_soon"): posture.append("tls-expiring"), notes.append("TLS certificate expires within 21 days")
     if not out["tls"].get("has_tls"): posture.append("no-tls-443"), notes.append("no TLS on :443 — traffic would be plaintext")

@@ -153,6 +153,21 @@ async def meter_mw(request, call_next):
 
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
 
+def _selfserve_ip_guard(request, conn_):
+    """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
+    ip = (request.headers.get("x-forwarded-for", request.headers.get("cf-connecting-ip", ""))
+          .split(",")[0].strip() or (request.client.host if request.client else "unknown"))
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    conn_.execute("""CREATE TABLE IF NOT EXISTS key_ips(day TEXT, ip TEXT, n INT DEFAULT 0,
+                     PRIMARY KEY(day, ip))""")
+    row = conn_.execute("SELECT n FROM key_ips WHERE day=? AND ip=?", (day, ip)).fetchone()
+    if row and row["n"] >= 5:
+        raise HTTPException(429, detail={"error": "too_many_free_keys_from_ip",
+            "retry": "tomorrow", "note": "paid tiers unaffected"})
+    conn_.execute("""INSERT INTO key_ips(day,ip,n) VALUES(?,?,1)
+                     ON CONFLICT(day,ip) DO UPDATE SET n=n+1""", (day, ip))
+    conn_.commit()
+
 # --------------------------------------------------------------------------
 def http_get(url, timeout=25):
     return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
@@ -226,12 +241,27 @@ def ingest_news(force: bool = False):
     return {"fetched": len(items), "stored_new": added}
 
 # ------------------------- exposure audit ---------------------------------
+def _flatten_txt(data_str: str) -> str:
+    """Join multi-string TXT answers: '"part1" "part2"' -> part1part2, strip outer quotes."""
+    t = data_str.strip()
+    if not (t.startswith('"') or t.endswith('"')):
+        return t
+    frags = re.findall(r'"([^"]*)"', t)
+    return "".join(frags) if frags else t.strip('"')
+
+
 def doh_query(name: str, rtype: str = "A") -> list[str]:
     url = ("https://cloudflare-dns.com/dns-query?name=" + urllib.parse.quote(name)
            + "&type=" + rtype)
     req = urllib.request.Request(url, headers={"Accept": "application/dns-json"})
     j = json.loads(urllib.request.urlopen(req, timeout=15).read())
-    return [a["data"] for a in j.get("Answer", []) if a.get("type") in (1, 15, 16)]
+    out=[]
+    for a in j.get("Answer", []):
+        if a.get("type")==16:
+            out.append(_flatten_txt(a["data"]))
+        elif a.get("type") in (1,15):
+            out.append(a["data"])
+    return out
 
 def tls_info(domain: str) -> dict:
     try:
@@ -267,7 +297,8 @@ def exposure_audit(domain: str, include_ct: bool = False) -> dict:
     out = {"domain": domain, "audited_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     out["mx"] = doh_query(domain, "MX")[:8]
     txt = doh_query(domain, "TXT")
-    out["spf_present"] = any(t.lower().startswith("v=spf1") for t in txt)
+    out["spf_record"] = next((t for t in txt if t.lower().startswith("v=spf1")), None)
+    out["spf_present"] = out["spf_record"] is not None
     out["dmarc_record"] = doh_query("_dmarc." + domain, "TXT")
     out["caa_present"] = bool(doh_query(domain, "CAA"))
     out["tls"] = tls_info(domain)
@@ -354,6 +385,7 @@ async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
 
 @app.post("/keys/self-serve")
 async def self_serve(request: Request):
+    _selfserve_ip_guard(request, conn() if callable(conn) else conn)
     try: body = await request.json()
     except Exception: body = {}
     email = (body.get("email") or "").strip().lower()

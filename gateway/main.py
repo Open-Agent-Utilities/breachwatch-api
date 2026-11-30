@@ -1,0 +1,470 @@
+"""BreachWatch — exposure & breach-news monitoring API.
+Third product in the Open Agents family. Same metering/auth skeleton as MIG/DropRadar.
+
+Data philosophy: 100% honest, 100% public-source.
+- Breach NEWS: aggregated from public security-media RSS feeds, keyword/entity matched.
+- Exposure AUDIT: passive DNS/TLS/CT posture checks for a domain (what an attacker
+  would see from outside — nothing scraped from private leaks).
+
+We do NOT claim to hold stolen password data. That honesty is the moat.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import ssl
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DB_PATH = os.environ.get("BW_DB_PATH", str(BASE_DIR / "data" / "breachwatch.db"))
+ADMIN_USER = os.environ.get("BW_ADMIN_USER", "bwadmin")
+ADMIN_PASS = os.environ.get("BW_ADMIN_PASS", "Breachwatch-adm1n-2026")
+UA = {"User-Agent": "Mozilla/5.0 (compatible; BreachWatchBot/1.0; +https://identity-breach-response.org)"}
+
+# ingest token (stable across restarts)
+INGEST_TOKEN_FILE = BASE_DIR / "data" / "ingest_token.txt"
+INGEST_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+if not INGEST_TOKEN_FILE.exists():
+    INGEST_TOKEN_FILE.write_text("bw-" + secrets.token_urlsafe(16))
+_INGEST_TOKEN = INGEST_TOKEN_FILE.read_text().strip()
+
+TIERS = {"free": {"monthly_quota": 20}, "watch": {"monthly_quota": 500}, "shield": {"monthly_quota": 2500}}
+TIER_PRICES_EUR = {"watch": 19, "shield": 79}
+
+NEWS_FEEDS = [
+    ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
+    ("Krebs on Security", "https://krebsonsecurity.com/feed/"),
+    ("BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
+    ("InfoSecurity Magazine", "https://www.infosecurity-magazine.com/rss/news/"),
+]
+BREACH_WORDS = re.compile(
+    r"\b(breach|leak|leaked|ransomware|hacked|hack|exposed|dump|credential|stolen|"
+    r"data.?loss|phishing|malware|compromise[d]?|attack|incident|vulnerabilit)\w*", re.I)
+
+app = FastAPI(title="BreachWatch API", version="1.0.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
+
+# --------------------------------------------------------------------------
+def _conn():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DB_PATH, timeout=30)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    return c
+
+_LOCK = threading.Lock()
+
+conn = _conn  # alias
+
+
+def migrate():
+    with conn() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS api_keys(key_hash TEXT PRIMARY KEY, prefix TEXT, tier TEXT,
+            created_utc TEXT, active INT DEFAULT 1, label TEXT DEFAULT '', email TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS usage_month(month TEXT, key_hash TEXT, calls INT DEFAULT 0,
+            PRIMARY KEY(month, key_hash));
+        CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY AUTOINCREMENT, published_utc TEXT,
+            source TEXT, title TEXT, link TEXT, entities TEXT DEFAULT '', fetched_utc TEXT);
+        CREATE TABLE IF NOT EXISTS audits(domain TEXT PRIMARY KEY, result_json TEXT, audited_utc TEXT);
+        CREATE TABLE IF NOT EXISTS watches(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT,
+            keywords_json TEXT, created_utc TEXT, active INT DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY AUTOINCREMENT, created_utc TEXT,
+            source TEXT, external_id TEXT, tier TEXT, email TEXT, payload_json TEXT DEFAULT '{}');
+        """)
+migrate()
+
+def _h(x): return hashlib.sha256(x.encode()).hexdigest()
+def _month():
+    n = datetime.now(timezone.utc); return f"{n.year:04d}-{n.month:02d}"
+
+def issue_key(tier, label="", email=""):
+    raw = "bw_" + secrets.token_urlsafe(24)
+    with _LOCK, conn() as c:
+        c.execute("INSERT OR REPLACE INTO api_keys VALUES(?,?,?,?,1,?,?)",
+                  (_h(raw), raw[:6], tier, datetime.now(timezone.utc).isoformat(timespec="seconds"), label, email))
+    return raw
+
+def lookup_key(raw):
+    return conn().execute("SELECT key_hash,tier,active FROM api_keys WHERE key_hash=?", (_h(raw),)).fetchone()
+
+def usage(kh):
+    r = conn().execute("SELECT calls FROM usage_month WHERE month=? AND key_hash=?", (_month(), kh)).fetchone()
+    return r["calls"] if r else 0
+
+def incr(kh, n=1):
+    with _LOCK, conn() as c:
+        c.execute("INSERT INTO usage_month VALUES(?,?,?) ON CONFLICT(month,key_hash) DO UPDATE SET calls=calls+?",
+                  (_month(), kh, n, n))
+
+def remaining(tier, kh):
+    return max(0, TIERS[tier]["monthly_quota"] - usage(kh))
+
+def record_inv(source, ext, tier, email, payload={}):
+    with conn() as c:
+        c.execute("INSERT INTO invoices(created_utc,source,external_id,tier,email,payload_json) VALUES(?,?,?,?,?,?)",
+                  (datetime.now(timezone.utc).isoformat(timespec="seconds"), source, ext, tier, email, json.dumps(payload)))
+
+def invoice_seen(ext):
+    return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
+
+async def auth_dep(authorization: str | None = Header(default=None)):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, detail={"error": "missing_api_key",
+            "free_key": "POST /keys/self-serve with {email}"})
+    row = lookup_key(authorization.split(None, 1)[1].strip())
+    if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
+    if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
+    rem = remaining(row["tier"], row["key_hash"])
+    if rem <= 0:
+        raise HTTPException(429, detail={"error": "quota_exceeded",
+            "upgrade": "https://identity-breach-response.org/#pricing"})
+    return row, rem
+
+@app.middleware("http")
+async def meter_mw(request, call_next):
+    resp = await call_next(request)
+    kr = getattr(request.state, "bw_key", None)
+    if kr is not None:
+        incr(kr["key_hash"])
+        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"]) - 1))
+        resp.headers["X-BW-Tier"] = kr["tier"]
+    return resp
+
+def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
+
+# --------------------------------------------------------------------------
+def http_get(url, timeout=25):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+
+# ------------------------- news ingestion ---------------------------------
+def fetch_feeds() -> list[dict]:
+    items = []
+    for name, feed in NEWS_FEEDS:
+        try:
+            raw = http_get(feed, timeout=20)
+            root = ET.fromstring(raw)
+            for item in root.iter("item"):
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                pub = item.findtext("pubDate") or ""
+                desc = (item.findtext("description") or "").strip()[:300]
+                if title:
+                    items.append({"source": name, "title": title, "link": link,
+                                  "published": pub, "description": desc})
+        except Exception as e:
+            print(f"[news] {name} err: {e!r:.60}", flush=True)
+    return items
+
+def extract_entities(text: str) -> list[str]:
+    """Naive capitalized-multiword company extraction from breach headlines."""
+    ents = re.findall(r"\b([A-Z][A-Za-z0-9&.\'-]+(?:\s+[A-Z][A-Za-z0-9&.\'-]+){0,3})\b", text)
+    stop = {"The","A","An","This","That","New","How","What","Why","Is","Are","Was","Were",
+            "Update","Breaking","Report","Exclusive","Users","Million","Billion","Data",
+            "Breach","Hackers","Attack","Security","Cyber","Company","Inc","Corp","Ltd","LLC"}
+    out, seen = [], set()
+    for e in ents:
+        e = e.strip(" ,.:;-–—'\"")
+        if len(e) < 3 or e in stop or e in seen: continue
+        # require at least one non-stopword token
+        if any(w.lower() not in {s.lower() for s in stop} for w in e.split()):
+            seen.add(e); out.append(e)
+    return out[:6]
+
+def ingest_news(force: bool = False):
+    with _LOCK, conn() as c:
+        last = c.execute("SELECT fetched_utc FROM news ORDER BY fetched_utc DESC LIMIT 1").fetchone()
+    if last and not force:
+        # throttle to 30 min
+        lt = last["fetched_utc"].replace("T"," ").replace("+00:00","")
+        try:
+            lt_dt = datetime.strptime(lt, "%Y-%m-%d %H:%M:%S")
+            if (datetime.now(timezone.utc).replace(tzinfo=None) - lt_dt) < timedelta(minutes=30):
+                return {"skipped": "fresh-enough"}
+        except Exception:
+            pass
+    items = fetch_feeds()
+    added = 0
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, conn() as c:
+        for it in items:
+            pub = it["published"]
+            try:
+                pub_dt = parsedate_to_datetime(pub).astimezone(timezone.utc).isoformat(timespec="seconds")
+            except Exception:
+                pub_dt = now
+            # only news items that smell like breach/security incidents
+            blob = it["title"] + " " + it["description"]
+            if not BREACH_WORDS.search(blob):
+                continue
+            ents = ", ".join(extract_entities(it["title"]))
+            cur = c.execute(
+                "INSERT INTO news(published_utc,source,title,link,entities,fetched_utc) "
+                "SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM news WHERE link=?)",
+                (pub_dt, it["source"], it["title"], it["link"], ents, now, it["link"]))
+            added += 1 if cur.rowcount > 0 else 0
+    return {"fetched": len(items), "stored_new": added}
+
+# ------------------------- exposure audit ---------------------------------
+def doh_query(name: str, rtype: str = "A") -> list[str]:
+    url = ("https://cloudflare-dns.com/dns-query?name=" + urllib.parse.quote(name)
+           + "&type=" + rtype)
+    req = urllib.request.Request(url, headers={"Accept": "application/dns-json"})
+    j = json.loads(urllib.request.urlopen(req, timeout=15).read())
+    return [a["data"] for a in j.get("Answer", []) if a.get("type") in (1, 15, 16)]
+
+def tls_info(domain: str) -> dict:
+    try:
+        ctx = ssl.create_default_context()
+        with socket.create_connection((domain, 443), timeout=12) as raw:
+            with ctx.wrap_socket(raw, server_hostname=domain) as ss:
+                cert = ss.getpeercert()
+        nb = cert.get("notBefore"); ne = cert.get("notAfter")
+        from email.utils import parsedate_to_datetime as _pd
+        exp = _pd(ne) if ne else None
+        days = (exp - datetime.now(exp.tzinfo)).days if exp else None
+        return {"has_tls": True, "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName",""),
+                "expires_utc": exp.isoformat() if exp else "", "days_remaining": days,
+                "expiring_soon": days is not None and days < 21}
+    except Exception as e:
+        return {"has_tls": False, "note": str(e)[:100]}
+
+def ct_subdomains(domain: str, limit: int = 25) -> list[str]:
+    try:
+        raw = http_get(f"https://crt.sh/?q=%.{domain}&output=json", timeout=45)
+        j = json.loads(raw)
+        subs = set()
+        for e in j:
+            for nv in e.get("name_value","").split("\n"):
+                nv = nv.strip().lower().lstrip("*.")
+                if nv.endswith(domain) and nv != domain:
+                    subs.add(nv)
+        return sorted(subs)[:limit]
+    except Exception:
+        return []
+
+def exposure_audit(domain: str, include_ct: bool = False) -> dict:
+    out = {"domain": domain, "audited_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    out["mx"] = doh_query(domain, "MX")[:8]
+    txt = doh_query(domain, "TXT")
+    out["spf_present"] = any(t.lower().startswith("v=spf1") for t in txt)
+    out["dmarc_record"] = doh_query("_dmarc." + domain, "TXT")
+    out["caa_present"] = bool(doh_query(domain, "CAA"))
+    out["tls"] = tls_info(domain)
+    posture, notes = [], []
+    if not out["mx"]: posture.append("no-mx"), notes.append("domain receives no mail (parked or misconfigured)")
+    if out["mx"] and not out["spf_present"]: posture.append("no-spf"), notes.append("inbound spoofing of your domain is possible")
+    if out["mx"] and not out["dmarc_record"]: posture.append("no-dmarc"), notes.append("no DMARC policy — spoofed-mail risk elevated")
+    if out["tls"].get("expiring_soon"): posture.append("tls-expiring"), notes.append("TLS certificate expires within 21 days")
+    if not out["tls"].get("has_tls"): posture.append("no-tls-443"), notes.append("no TLS on :443 — traffic would be plaintext")
+    out["posture_flags"] = posture
+    out["notes"] = notes
+    if include_ct:
+        out["ct_subdomains"] = ct_subdomains(domain)
+        if out["ct_subdomains"]:
+            notes2 = f"{len(out['ct_subdomains'])} historical subdomains found in Certificate Transparency logs — review for forgotten/abandoned hosts"
+            out["notes"].append(notes2)
+    return out
+
+# --------------------------------------------------------------------------
+@app.get("/health")
+def health():
+    return ok({"status": "up", "service": "BreachWatch", "version": "1.0.0"})
+
+@app.get("/v1/breaches/feed")
+async def breaches_feed(request: Request, limit: int = 20, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.bw_key = row
+    await asyncio.get_event_loop().run_in_executor(None, ingest_news, False)
+    cap = 10 if row["tier"] == "free" else min(limit, 100)
+    with conn() as c:
+        rows = c.execute("SELECT published_utc,source,title,link,entities FROM news "
+                         "ORDER BY published_utc DESC LIMIT ?", (cap,)).fetchall()
+    return ok({"items": [dict(r) for r in rows], "count": len(rows)})
+
+@app.get("/v1/breaches/search")
+async def breaches_search(request: Request, q: str = "", limit: int = 25,
+                          authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.bw_key = row
+    await asyncio.get_event_loop().run_in_executor(None, ingest_news, False)
+    q_low = q.lower().strip()
+    if not q_low:
+        raise HTTPException(400, detail={"error": "missing_query", "example": "?q=acme.com or ?q=Acme Corp"})
+    with conn() as c:
+        rows = c.execute("SELECT published_utc,source,title,link,entities FROM news "
+                         "ORDER BY published_utc DESC LIMIT 500").fetchall()
+    matches = [dict(r) for r in rows
+               if q_low in r["title"].lower() or q_low in r["entities"].lower()
+               or q_low in r["link"].lower()][:min(limit, 100 if row["tier"] != "free" else 10)]
+    return ok({"query": q, "matches": matches, "count": len(matches)},
+              interpretation="keyword match on public breach headlines mentioning your term")
+
+@app.get("/v1/exposure/{domain}/audit")
+async def exposure(request: Request, domain: str, ct: int = 0, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.bw_key = row
+    include_ct = bool(ct) and row["tier"] != "free"
+    if not re.match(r"^[a-z0-9.\-]+\.[a-z]{2,}$", domain.lower()):
+        raise HTTPException(400, detail={"error": "invalid_domain"})
+    cached = conn().execute("SELECT result_json,audited_utc FROM audits WHERE domain=?",
+                            (domain.lower(),)).fetchone()
+    if cached:
+        age_min = (datetime.now(timezone.utc) -
+                   datetime.fromisoformat(cached["audited_utc"])).total_seconds()/60
+        if age_min < (1440 if row["tier"] == "free" else 60):
+            return ok({**json.loads(cached["result_json"]), "cached_minutes_ago": round(age_min)})
+    data = await asyncio.get_event_loop().run_in_executor(None, exposure_audit, domain.lower(), include_ct)
+    with _LOCK, conn() as c:
+        c.execute("INSERT INTO audits(domain,result_json,audited_utc) VALUES(?,?,?) "
+                  "ON CONFLICT(domain) DO UPDATE SET result_json=excluded.result_json,audited_utc=excluded.audited_utc",
+                  (domain.lower(), json.dumps(data), data["audited_utc"]))
+    return ok(data)
+
+@app.post("/v1/watches")
+async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.bw_key = row
+    body = await request.json()
+    email = (body.get("email") or "").strip().lower()
+    keywords = body.get("keywords") or []
+    if "@" not in email or not keywords:
+        raise HTTPException(400, detail={"error": "invalid", "need": "email + keywords[]"})
+    with conn() as c:
+        c.execute("INSERT INTO watches(email,keywords_json,created_utc) VALUES(?,?,?)",
+                  (email, json.dumps(keywords), datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    return ok({"watch_added": True, "email": email, "keywords": keywords,
+               "note": "daily digest via email once SMTP configured; API polling available now"})
+
+@app.post("/keys/self-serve")
+async def self_serve(request: Request):
+    try: body = await request.json()
+    except Exception: body = {}
+    email = (body.get("email") or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, detail={"error": "invalid_email"})
+    key = issue_key(tier="free", label=f"self-serve:{email}", email=email)
+    record_inv(source="comp", ext=f"free:{email}", tier="free", email=email, payload={})
+    return {"ok": True, "data": {"api_key": key, "tier": "free",
+        "quota": TIERS["free"]["monthly_quota"], "docs": "https://identity-breach-response.org/docs"}}
+
+@app.post("/checkout/{tier}")
+async def checkout(tier: str):
+    import httpx as _hx
+    amt = TIER_PRICES_EUR.get(tier)
+    if not amt: raise HTTPException(404, detail={"error": "unknown_tier", "valid": list(TIER_PRICES_EUR)})
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    names = {"watch": "BreachWatch Watch", "shield": "BreachWatch Shield"}
+    desc = {"watch": "500 calls/mo, daily breach-news watchlists, exposure audits",
+            "shield": "2,500 calls/mo, CT subdomain mapping, 1h cache freshness"}
+    form = {"mode": "subscription",
+        "success_url": "https://identity-breach-response.org/thanks?session_id={CHECKOUT_SESSION_ID}",
+        "cancel_url": "https://identity-breach-response.org/#pricing",
+        "client_reference_id": tier,
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "eur",
+        "line_items[0][price_data][unit_amount]": str(amt*100),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": names[tier],
+        "line_items[0][price_data][product_data][description]": desc[tier]}
+    async with _hx.AsyncClient(timeout=30) as cli:
+        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
+                           headers={"Authorization": f"Bearer {sk}"})
+    if r.status_code >= 400: raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
+    ss = r.json()
+    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"],
+                                  "tier": tier, "price_eur": amt}}
+
+@app.get("/pay/{tier}", include_in_schema=False)
+async def pay_redirect(tier: str):
+    j = await checkout(tier)
+    return RedirectResponse(j["data"]["checkout_url"], status_code=303)
+
+@app.get("/thanks", response_class=HTMLResponse)
+async def thanks(request: Request, session_id: str = ""):
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    if session_id and sk:
+        import httpx as _hx
+        async with _hx.AsyncClient(timeout=30) as cli:
+            r = await cli.get(f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
+                              headers={"Authorization": f"Bearer {sk}"})
+        if r.status_code == 200:
+            sess = r.json()
+            if sess.get("payment_status") == "paid":
+                email = (sess.get("customer_details") or {}).get("email", "")
+                tier = sess.get("client_reference_id", "watch")
+                key = issue_key(tier=tier, label=f"stripe:{sess['id']}", email=email)
+                record_inv(source="stripe", ext=sess["id"], tier=tier, email=email,
+                           payload={**sess, "_issued_key": key})
+                import html as _h
+                return (f"<h2>You're in! 🛡️</h2><p>Tier: <b>{_h.escape(tier)}</b></p>"
+                        f"<p>Your API key:</p><pre style='font-size:18px'>{_h.escape(key)}</pre>"
+                        f"<p>Docs: <a href='/docs'>identity-breach-response.org/docs</a></p>")
+    return "<h2>Thanks!</h2><p>Key delivery in progress. Email support@identity-breach-response.org if nothing in 10 min.</p>"
+
+@app.post("/webhooks/stripe")
+async def stripe_webhook(request: Request):
+    import hashlib, hmac as _hm
+    payload = await request.body()
+    sig = request.headers.get("Stripe-Signature", "")
+    secret = os.environ.get("BW_STRIPE_WEBHOOK_SECRET", "")
+    if secret and sig:
+        parts = dict(p.split("=", 1) for p in sig.split(",") if "=" in p)
+        calc = _hm.new(secret.encode(), f"{parts.get('t','')}.".encode() + payload, hashlib.sha256).hexdigest()
+        if not _hm.compare_digest(calc, parts.get("v1", "")):
+            return JSONResponse(status_code=400, content={"ok": False, "error": "bad_signature"})
+    try: ev = json.loads(payload)
+    except Exception: return JSONResponse(status_code=400, content={"ok": False, "error": "bad_json"})
+    et = ev.get("type", ""); ob = (ev.get("data") or {}).get("object") or {}
+    if et == "checkout.session.completed" and ob.get("payment_status") == "paid":
+        ext = ob.get("id", "")
+        if invoice_seen(ext): return {"ok": True, "data": {"duplicate": True}}
+        email = (ob.get("customer_details") or {}).get("email", "")
+        tier = ob.get("client_reference_id", "watch")
+        key = issue_key(tier=tier, label=f"stripe:{ext}", email=email)
+        record_inv(source="stripe", ext=ext, tier=tier, email=email, payload={**ob, "_issued_key": key})
+        print(f"[billing] BreachWatch PAID {tier} by {email}", flush=True)
+    return {"ok": True, "data": {"ignored": et}}
+
+@app.get("/admin/stats")
+async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
+    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
+        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=bw-admin"})
+    with conn() as c:
+        return ok({"news_stored": c.execute("SELECT COUNT(*) c FROM news").fetchone()["c"],
+                   "audits_cached": c.execute("SELECT COUNT(*) c FROM audits").fetchone()["c"],
+                   "watches": c.execute("SELECT COUNT(*) c FROM watches WHERE active=1").fetchone()["c"],
+                   "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
+                   "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
+
+# --------------------------- landing --------------------------------------
+STATIC = BASE_DIR / "static"
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home(): return (STATIC / "bw_home.html").read_text()
+
+@app.get("/docs", response_class=HTMLResponse)
+def docs(): return (STATIC / "bw_docs.html").read_text()
+
+@app.get("/robots.txt")
+def robots(): return PlainTextResponse("User-agent: *\nAllow: /\n")
+
+@app.get("/.well-known/mcp-manifest.json")
+def mcp_manifest():
+    return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))

@@ -1,0 +1,6 @@
+data/
+*.db
+deploy/tunnel.json
+deploy/stripe_whsec.txt
+__pycache__/
+*.pyc

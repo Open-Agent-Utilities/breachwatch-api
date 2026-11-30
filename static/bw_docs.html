@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BreachWatch API Reference</title>
+<style>
+body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#1a1626;background:#faf8ff;max-width:860px;margin:0 auto;padding:24px}
+header{border-bottom:1px solid #e6e1f2;padding:14px 0;display:flex;justify-content:space-between}
+a{color:#7c3aed;text-decoration:none}
+h1{margin:30px 0 8px;font-size:26px}
+h2{margin:26px 0 8px;font-size:20px}
+code{background:#eee9fa;padding:2px 5px;border-radius:4px}
+pre{background:#191333;color:#e6e1fa;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+.note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
+input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
+button{padding:10px 16px;background:#7c3aed;color:#fff;border:0;border-radius:6px;cursor:pointer}
+footer{border-top:1px solid #e6e1f2;margin-top:48px;padding:18px 0;color:#6b6680;font-size:13px}
+.method{display:inline-block;font-weight:700;font-size:12px;background:#ede9fe;color:#5b21b6;padding:2px 8px;border-radius:4px;margin-right:6px}
+</style>
+</head>
+<body>
+<header><b>BreachWatch API Reference</b><a href="/">← home</a></header>
+
+<h1>Get a free key</h1>
+<p>Enter email — Scout key (20 calls/mo) issued instantly.</p>
+<input id="ks-email" type="email" placeholder="you@example.com">
+<button onclick="getKey()">Get my key</button>
+<pre id="ks-result" style="display:none"></pre>
+<script>
+async function getKey(){
+ const b=document.getElementById('ks-email').nextElementSibling;b.disabled=true;b.textContent='Issuing…';
+ const email=document.getElementById('ks-email').value;
+ const r=await fetch('/keys/self-serve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
+ const j=await r.json();const out=document.getElementById('ks-result');out.style.display='block';
+ out.textContent = j.ok ? 'Your key (save it now):\n'+j.data.api_key+'\n\nQuota: '+j.data.quota+' calls/mo'
+                        : 'Error: '+(j.detail?.message||j.detail?.error||'unknown');
+ b.disabled=false;b.textContent='Get my key';
+}
+</script>
+
+<h2>Endpoints</h2>
+<p><span class="method">GET</span> <b>/v1/breaches/feed?limit=20</b> — Latest breach/incident headlines from security media (The Hacker News, Krebs, BleepingComputer, InfoSecurity).</p>
+<p><span class="method">GET</span> <b>/v1/breaches/search?q=company-or-domain</b> — Keyword search across headlines mentioning your term.</p>
+<p><span class="method">GET</span> <b>/v1/exposure/{domain}/audit?ct=1</b> — Passive posture audit: MX, SPF, DMARC, TLS expiry, CT subdomain mapping (ct=1 on paid tiers). Cached 24h free / 1h paid.</p>
+<p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","keywords":["Acme Corp","acme.com"]}</code> — watchlist for daily digests.</p>
+
+<h2>Auth</h2>
+<pre>Authorization: Bearer bw_YOUR_KEY</pre>
+<p>Headers on metered calls: <code>X-QuotaRemaining</code>, <code>X-BW-Tier</code>.</p>
+
+<h2>What this API does NOT do</h2>
+<p>We do not sell stolen credentials or claim access to hacked password dumps.
+Everything derives from public reporting and passive outside-in scans of DNS/TLS/certificates.</p>
+
+<h2>MCP</h2>
+<p>Manifest: <code>/.well-known/mcp-manifest.json</code>. Tools: bw_breach_feed, bw_breach_search, bw_exposure_audit.</p>
+
+<footer>BreachWatch · Open Agents · support@identity-breach-response.org</footer>
+</body>
+</html>

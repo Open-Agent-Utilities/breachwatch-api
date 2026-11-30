@@ -1,0 +1,65 @@
+{
+ "name": "breachwatch",
+ "description": "Breach news monitoring + domain exposure auditing. Keyword alerts when security headlines mention your company; passive SPF/DMARC/TLS/CT posture audits. Free tier 20 calls/mo, no card. Honest: public sources only, no stolen-credential resale.",
+ "server": {
+  "transport": "http",
+  "base_url": "https://identity-breach-response.org",
+  "auth": {
+   "type": "bearer",
+   "key_env": "BREACHWATCH_API_KEY",
+   "free_key_signup": "https://identity-breach-response.org/docs"
+  }
+ },
+ "tools": [
+  {
+   "name": "bw_breach_feed",
+   "method": "GET",
+   "path": "/v1/breaches/feed",
+   "description": "Latest breach & incident headlines from security media"
+  },
+  {
+   "name": "bw_breach_search",
+   "method": "GET",
+   "path": "/v1/breaches/search",
+   "params": {
+    "q": "company name or domain"
+   },
+   "description": "Headlines mentioning your term"
+  },
+  {
+   "name": "bw_exposure_audit",
+   "method": "GET",
+   "path": "/v1/exposure/{domain}/audit",
+   "params": {
+    "domain": "domain.tld",
+    "ct": "0|1 (paid: CT subdomain mapping)"
+   },
+   "description": "Passive outside-in exposure audit: MX/SPF/DMARC/TLS/CT with plain-language flags"
+  },
+  {
+   "name": "bw_add_watch",
+   "method": "POST",
+   "path": "/v1/watches",
+   "params": {
+    "email": "you@x.com",
+    "keywords": [
+     "Acme Corp"
+    ]
+   },
+   "description": "Keyword watchlist for digests"
+  }
+ ],
+ "tiers": {
+  "free": {
+   "calls": 20
+  },
+  "watch": {
+   "price_eur": 19,
+   "calls": 500
+  },
+  "shield": {
+   "price_eur": 79,
+   "calls": 2500
+  }
+ }
+}

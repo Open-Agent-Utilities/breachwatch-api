@@ -87,7 +87,7 @@ def _has_negative_proof(reply, name):
                for record in reply.authority)
 
 
-def _records(reply, name, kind, *, allow_aliases=True):
+def _records(reply, name, kind, *, allow_aliases=True, service_labels=False):
     """Resolve the answer owner through any CNAME chain present in this reply."""
     if reply.status not in {"noerror", "nxdomain"}:
         return "unknown", (), name
@@ -107,7 +107,7 @@ def _records(reply, name, kind, *, allow_aliases=True):
             return "alias", (), name
         seen.add(name)
         try:
-            name = dns.owner_name(aliases.pop(), service_labels=False)
+            name = dns.owner_name(aliases.pop(), service_labels=service_labels)
         except ValueError:
             return "unknown", (), name
     return "unknown", (), name

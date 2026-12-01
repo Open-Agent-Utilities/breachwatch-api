@@ -80,6 +80,25 @@ capped. Complete DNS observations can be reused for 90 seconds and include
 their observation time.
 The gateway uses `idna` for normalization and `dig` for public DNS.
 
+## Discover an MTA-STS policy pointer
+
+Call MCP tool `bw_mta_sts_discovery` or send the same JSON with your bearer key
+to `POST /v1/email/mta-sts`.
+
+```json
+{"domain":"example.com"}
+```
+
+`published` includes the opaque `policy_id`. Save it and compare it with a
+later observation to detect a change. `not_published` means the sampled DNS
+view returned no STSv1 pointer. `invalid` means a malformed or conflicting
+STSv1 pointer. `unknown` means the DNS answer could not establish the result.
+The response includes the queried owner and observation time. For a delegated
+pointer it also shows the effective TXT owner when established.
+Discovery samples Cloudflare Public DNS and covers the DNS pointer only.
+HTTPS policy validity, MX coverage and enforcement require separate checks.
+See [RFC 8461 §3.1](https://www.rfc-editor.org/rfc/rfc8461.html#section-3.1).
+
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
 - SQLite (WAL) for keys, metering, watches, invoices; Stripe (LIVE) subscriptions for paid tiers

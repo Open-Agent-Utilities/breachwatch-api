@@ -594,14 +594,14 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import mail_routing
+from _shared_mirror import mail_routing, mta_sts
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
 from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
 from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.6.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.7.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, MTA-STS discovery, and Next.js advisory applicability.')
 
 from _shared_mirror import nextjs_advisory
 
@@ -615,6 +615,8 @@ _MCP_TOOL_TABLE = [
      "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
     {"name": "bw_email_routing", "description": mail_routing.DESCRIPTION,
      "method": "POST", "path": "/v1/email/routing", "schema": mail_routing.SCHEMA, "body": True},
+    {"name": "bw_mta_sts_discovery", "description": mta_sts.DESCRIPTION,
+     "method": "POST", "path": "/v1/email/mta-sts", "schema": mta_sts.SCHEMA, "body": True},
     {"name": "bw_nextjs_advisory", "description": nextjs_advisory.DESCRIPTION, "method": "POST",
      "path": "/v1/advisories/nextjs", "schema": nextjs_advisory.SCHEMA, "body": True},
 ]
@@ -661,6 +663,7 @@ _mail_observations = Observations(parallel=2)
 _mail_agent_observations = Observations(parallel=3)
 _dns_observations = Observations(parallel=3)
 _mail_routing_observations = Observations(parallel=3)
+_mta_sts_observations = Observations(parallel=3)
 
 
 async def _email_auth_report(domain, body, *, observations=_mail_observations):
@@ -727,6 +730,23 @@ async def email_routing(request: Request, authpair: tuple = Depends(auth_dep)):
         )
     request.state.bw_key = row
     return ok(mail_routing.receipt(parsed, routing))
+
+
+@app.post("/v1/email/mta-sts", description=mta_sts.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": mta_sts.SCHEMA}}}})
+async def mta_sts_discovery(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request)
+    try:
+        domain, name = mta_sts.request_values(body)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    result = await _mta_sts_observations.get(
+        domain, lambda: asyncio.to_thread(mta_sts.observe, domain, name), cache_if=lambda _: False,
+    )
+    request.state.bw_key = row
+    return ok(result)
 
 
 _public_paths = mount_public_utilities(

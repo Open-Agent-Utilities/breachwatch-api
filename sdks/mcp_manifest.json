@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, and Next.js advisory applicability.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, MTA-STS discovery, and Next.js advisory applicability.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -134,6 +134,18 @@
             "type": "string",
             "maxLength": 254
           }
+        }
+      }
+    },
+    {
+      "name": "bw_mta_sts_discovery",
+      "description": "Discover a domain's MTA-STS DNS pointer and policy ID. Covers DNS only.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["domain"],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {"type": "string", "maxLength": 254}
         }
       }
     },

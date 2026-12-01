@@ -14,7 +14,7 @@ h1{margin:30px 0 8px;font-size:26px}
 h2{margin:26px 0 8px;font-size:20px}
 code{background:#eee9fa;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
 pre code{background:none;padding:0}
-#dns-propagation pre,#email-routing pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#dns-propagation pre,#email-routing pre,#mta-sts pre{white-space:pre-wrap;overflow-wrap:anywhere}
 pre{background:#191333;color:#e6e1fa;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
@@ -59,7 +59,7 @@ async function getKey(){
 Everything derives from public reporting and passive outside-in scans of DNS/TLS/certificates.</p>
 
 <h2>MCP</h2>
-<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <code>bw_email_routing</code>, and <code>bw_nextjs_advisory</code>.</p>
+<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <code>bw_email_routing</code>, <code>bw_mta_sts_discovery</code>, and <code>bw_nextjs_advisory</code>.</p>
 
 <!-- public-tools-start -->
 <section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
@@ -100,7 +100,14 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <p>Syntax is checked locally. Public DNS distinguishes an explicit mail exchanger, an A or AAAA fallback, a null MX that declines email, and an unavailable or inconclusive result.</p>
 <p>The result shows the canonical domain and leaves mailbox status as <code>unknown</code>. DNS receives only the domain and advertised exchanger names.</p>
 </section>
-<section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again. After changing a record, use the <a href="#dns-propagation">DNS propagation check</a>. Use <a href="#email-routing">email syntax and routing</a> to preflight one address.</p></section>
+<section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again. After changing a record, use the <a href="#dns-propagation">DNS propagation check</a>. Use <a href="#email-routing">email syntax and routing</a> to preflight one address and <a href="#mta-sts">MTA-STS discovery</a> to read a domain's mail transport policy pointer.</p></section>
+
+<section id="mta-sts" tabindex="-1"><h2>MTA-STS discovery</h2>
+<p>Call <code>bw_mta_sts_discovery</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/mta-sts</code>.</p>
+<pre><code>{"domain":"example.com"}</code></pre>
+<p><code>published</code> includes the exact <code>policy_id</code>. Save it to compare with a later observation. The other results are <code>not_published</code> for an absent pointer, <code>invalid</code> for a malformed or conflicting pointer, and <code>unknown</code> when DNS cannot establish an answer.</p>
+<p>The response includes the queried name, the effective TXT owner when known and the observation time. The check uses one public DNS resolver. HTTPS policy validity, MX coverage and enforcement require separate checks.</p>
+</section>
 <!-- public-tools-end -->
 <section id="nextjs-advisory" tabindex="-1"><h2>Next.js advisory applicability</h2>
 <p>Call <code>bw_nextjs_advisory</code> over MCP, or send the same JSON with your BreachWatch key to <code>POST /v1/advisories/nextjs</code>.</p>

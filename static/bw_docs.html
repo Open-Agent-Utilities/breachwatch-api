@@ -90,6 +90,11 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 </section>
 <section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again. After changing a record, use the <a href="#dns-propagation">DNS propagation check</a>. Use <a href="#email-routing">email syntax and routing</a> to preflight one address.</p></section>
 <!-- public-tools-end -->
+<section id="nextjs-advisory" tabindex="-1"><h2>Next.js advisory applicability</h2>
+<p>Call <code>bw_nextjs_advisory</code> over MCP, or send the same JSON with your BreachWatch key to <code>POST /v1/advisories/nextjs</code>.</p>
+<p>Set <code>lockfile</code> to the contents of one npm <code>package-lock.json</code> (up to 128 KiB of UTF-8). The check covers the Next.js 15.5 range for <a href="https://github.com/advisories/GHSA-5j59-xgg2-r9c4">CVE-2025-67779</a>. It distinguishes the affected 15.5.8 version, the fix from 15.5.9 on that line, other versions and unresolved inventory.</p>
+<p>Supply <code>serving_evidence</code> only when you have a signed RemedyProof observation (up to 8000 UTF-8 bytes). An enrolled collector must match the caller and site. The lockfile and any verified serving version appear separately.</p>
+</section>
 </main>
 <footer>BreachWatch · Open Agents · support@identity-breach-response.org</footer>
 </body>

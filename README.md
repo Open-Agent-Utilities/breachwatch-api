@@ -81,3 +81,26 @@ Live in production since 2026-11-30. All endpoints verified with real upstream d
 (FRED, CoinGecko, DefiLlama, crt.sh, RDAP, Internet Archive, public RPCs).
 
 Operated by Open Agents · contact: 6neonedge9@gmail.com
+
+## Next.js advisory applicability
+
+Call `bw_nextjs_advisory` over MCP or send `{"lockfile":"<package-lock.json text>"}`
+to `POST /v1/advisories/nextjs` with your BreachWatch key. The first assessment
+covers CVE-2025-67779 on Next.js 15.5. It distinguishes the affected 15.5.8
+version, the fix on that line from 15.5.9, and unsupported or ambiguous
+inventory. The lockfile alone establishes only the resolved package version.
+
+The optional `serving_evidence` field accepts the original signed RemedyProof
+observation envelope as JSON text (up to 8000 UTF-8 bytes). The accepted
+schemas are oci-deployment-observation-v4, oci-deployment-observation-v5,
+and oci-deployment-runtime-monitor-v1. The lockfile limit is 131072 UTF-8
+bytes. A deployment operator can configure an
+existing collector in `BW_SERVING_TRUST_PATH`, a private server-side JSON
+object keyed by caller key SHA-256. Each value is an array of enrolled records
+with `caseId`, `propertyId`, `receiptId`, `hostname`, `keyId`, and `publicKey`
+(the collector's Ed25519 SubjectPublicKeyInfo DER in unpadded base64url).
+Register a collector only after confirming site authorization in RemedyProof.
+Without enrollment the serving result is unknown. A verified result covers
+the two signed slots at the observation time. Observations expire after an
+hour and mixed builds do not verify. The tool installs nothing, contacts no
+sites, and does not store submitted evidence.

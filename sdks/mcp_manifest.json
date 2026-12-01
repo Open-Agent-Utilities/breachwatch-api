@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation and mail routing.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, and Next.js advisory applicability.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -130,6 +130,31 @@
           "email": {
             "type": "string",
             "maxLength": 254
+          }
+        }
+      }
+    },
+    {
+      "name": "bw_nextjs_advisory",
+      "description": "Compare a supplied npm lockfile with CVE-2025-67779 for Next.js 15.5 and optionally verify enrolled serving evidence.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "lockfile"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "lockfile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 131072,
+            "description": "Raw package-lock.json text, at most 131072 UTF-8 bytes."
+          },
+          "serving_evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "Original signed observation JSON, at most 8000 UTF-8 bytes."
           }
         }
       }

@@ -601,7 +601,9 @@ from _shared_mirror.dns_propagation import observe as observe_dns, report as dns
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.3.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation and mail routing.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.4.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, and Next.js advisory applicability.')
+
+from _shared_mirror import nextjs_advisory
 
 _MCP_TOOL_TABLE = [
     {"name": 'bw_audit', "description": 'Passive domain exposure audit (SPF/DMARC/TLS)', "method": 'GET', "path": '/v1/exposure/{domain}/audit',
@@ -613,6 +615,8 @@ _MCP_TOOL_TABLE = [
      "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
     {"name": "bw_email_routing", "description": mail_routing.DESCRIPTION,
      "method": "POST", "path": "/v1/email/routing", "schema": mail_routing.SCHEMA, "body": True},
+    {"name": "bw_nextjs_advisory", "description": nextjs_advisory.DESCRIPTION, "method": "POST",
+     "path": "/v1/advisories/nextjs", "schema": nextjs_advisory.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -651,7 +655,7 @@ def _registry_auth():
 import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
 from _shared_mirror.mail_checks import MAIL_PAGE, mail_observation, selector_value
-from _shared_mirror.public_utility import Observations, domain_name, json_object, mount_public_utilities
+from _shared_mirror.public_utility import Observations, PublicBudget, domain_name, json_object, mount_public_utilities
 
 _mail_observations = Observations(parallel=2)
 _mail_agent_observations = Observations(parallel=3)
@@ -734,3 +738,21 @@ _public_paths = mount_public_utilities(
 from _shared_mirror.seo import mount_seo_routes as _msr, audit_pages as _audp
 _SEO_INFO = _msr(app, 'breachwatch', extra_paths=_public_paths)
 
+
+
+_advisory_budget = PublicBudget()
+
+
+@app.post("/v1/advisories/nextjs", description=nextjs_advisory.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": nextjs_advisory.SCHEMA}}}})
+async def supplied_nextjs_advisory(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    _advisory_budget.spend(row["key_hash"])
+    body = await json_object(request, max_bytes=nextjs_advisory.MAX_BODY_BYTES)
+    try:
+        result = await asyncio.to_thread(nextjs_advisory.receipt, body, row["key_hash"])
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    request.state.bw_key = row
+    return ok(result)

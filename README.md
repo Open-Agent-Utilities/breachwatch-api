@@ -99,6 +99,23 @@ Discovery samples Cloudflare Public DNS and covers the DNS pointer only.
 HTTPS policy validity, MX coverage and enforcement require separate checks.
 See [RFC 8461 §3.1](https://www.rfc-editor.org/rfc/rfc8461.html#section-3.1).
 
+## Discover SMTP TLS reporting destinations
+
+Call MCP tool `bw_tls_reporting_discovery` or send the same JSON with your
+bearer key to `POST /v1/email/tls-reporting`.
+
+```json
+{"domain":"example.com"}
+```
+
+The check reads `_smtp._tls` from Cloudflare Public DNS. `published` lists the
+advertised `mailto` and HTTPS destination URIs in record order. The result
+counts destinations with unsupported schemes. It distinguishes absence
+(`not_published`), malformed or unusable records (`invalid`), and an
+inconclusive DNS lookup (`unknown`). Save the dated observation alongside
+the MTA-STS result. This check reads DNS only. It sends no report and leaves
+destination availability unknown. See [RFC 8460 §3](https://www.rfc-editor.org/rfc/rfc8460.html#section-3).
+
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
 - SQLite (WAL) for keys, metering, watches, invoices; Stripe (LIVE) subscriptions for paid tiers

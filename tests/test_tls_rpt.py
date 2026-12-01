@@ -52,6 +52,16 @@ class TlsReportingTests(unittest.TestCase):
         self.assertEqual(report["destinations"], [])
         self.assertEqual(report["unsupported_destination_count"], 1)
 
+    def test_mailto_recipient_lists_preserve_escaped_and_quoted_commas(self):
+        uris = ["mailto:a@example.com%2Cb@example.org",
+                "mailto:?to=%22a%2Cb%22@example.com%2cother@example.org",
+                "mailto:%22a%5C%22%2Cb%22@example.net%2Cother@example.org"]
+        report = observation(txt(f'"v=TLSRPTv1;rua={",".join(uris)}"'))
+        self.assertEqual(report["status"], "published")
+        self.assertEqual([destination["uri"] for destination in report["destinations"]], uris)
+        report = observation(txt('"v=TLSRPTv1;rua=mailto:a@example.com%2C"'))
+        self.assertEqual(report["reason"], "malformed_tlsrptv1_record")
+
     def test_invalid_rua_and_record(self):
         for field in ("missing=rua", "rua=", "rua=relative/path", "rua=mailto:missing-domain",
                       "rua=mailto:?subject=x", "rua=mailto:a@example.com?bad", "rua=mailto:a%0A@example.com",

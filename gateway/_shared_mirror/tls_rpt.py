@@ -17,6 +17,25 @@ def request_values(body):
     return mail_policy_dns.request_values(body, "_smtp._tls.")
 
 
+def _mailboxes(value):
+    # TLSRPT escapes commas inside each URI. A decoded comma can be either an
+    # address separator or part of a quoted local part.
+    decoded = unquote(value, errors="strict")
+    start = 0
+    quoted = escaped = False
+    for index, character in enumerate(decoded):
+        if escaped:
+            escaped = False
+        elif quoted and character == "\\":
+            escaped = True
+        elif character == '"':
+            quoted = not quoted
+        elif character == "," and not quoted:
+            yield decoded[start:index]
+            start = index + 1
+    yield decoded[start:]
+
+
 def _mailto_recipient(parts):
     if parts.netloc or parts.fragment:
         return False
@@ -29,7 +48,8 @@ def _mailto_recipient(parts):
             recipients.append(value)
     if not recipients:
         return False
-    return all(mail_routing.syntax(unquote(item, errors="strict"))["status"] == "valid" for item in recipients)
+    return all(mail_routing.syntax(mailbox)["status"] == "valid"
+               for value in recipients for mailbox in _mailboxes(value))
 
 
 def _destination(raw):

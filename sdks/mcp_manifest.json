@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search and domain DNS and TLS observations.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation and mail routing.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -113,6 +113,23 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bw_email_routing",
+      "description": "Validate an email address's syntax and public DNS mail routing. Mailbox status remains unknown.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254
           }
         }
       }

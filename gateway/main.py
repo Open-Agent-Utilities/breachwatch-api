@@ -594,13 +594,14 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
+from _shared_mirror import mail_routing
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
 from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
 from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.2.0', 'Breach-news monitoring, passive domain exposure audits and mail DNS propagation.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.3.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation and mail routing.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'bw_audit', "description": 'Passive domain exposure audit (SPF/DMARC/TLS)', "method": 'GET', "path": '/v1/exposure/{domain}/audit',
@@ -610,6 +611,8 @@ _MCP_TOOL_TABLE = [
     {'name': 'bw_email_auth', 'description': 'Inspect published DMARC, SPF, MX and optional DKIM records.', 'method': 'POST', 'path': '/v1/email/auth-check', 'schema': {'type': 'object', 'required': ['domain'], 'properties': {'domain': {'type': 'string'}, 'selector': {'type': 'string'}, 'refresh': {'type': 'boolean', 'default': False}}}, 'body': True},
     {"name": "bw_dns_propagation", "description": DNS_PROPAGATION_DESCRIPTION,
      "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
+    {"name": "bw_email_routing", "description": mail_routing.DESCRIPTION,
+     "method": "POST", "path": "/v1/email/routing", "schema": mail_routing.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -653,6 +656,7 @@ from _shared_mirror.public_utility import Observations, domain_name, json_object
 _mail_observations = Observations(parallel=2)
 _mail_agent_observations = Observations(parallel=3)
 _dns_observations = Observations(parallel=3)
+_mail_routing_observations = Observations(parallel=3)
 
 
 async def _email_auth_report(domain, body, *, observations=_mail_observations):
@@ -696,6 +700,29 @@ async def dns_propagation(request: Request, authpair: tuple = Depends(auth_dep))
     )
     request.state.bw_key = row
     return ok(dns_report(name, kind, expected, sample))
+
+
+@app.post("/v1/email/routing", description=mail_routing.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": mail_routing.SCHEMA}}}})
+async def email_routing(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=4096)
+    if set(body) != {"email"} or not isinstance(body["email"], str) or len(body["email"]) > 254:
+        raise HTTPException(400, detail="Send one email address as text, up to 254 characters.")
+    try:
+        parsed = mail_routing.syntax(body["email"])
+    except mail_routing.SyntaxUnavailable:
+        raise HTTPException(503, detail="Email syntax validation is temporarily unavailable.") from None
+    routing = None
+    if parsed["status"] == "valid" and parsed["reason"] is None:
+        domain = parsed["domain"]
+        routing = await _mail_routing_observations.get(
+            domain, lambda: asyncio.to_thread(mail_routing.observe, domain), ttl=90,
+            cache_if=lambda item: item["coverage"] == "complete",
+        )
+    request.state.bw_key = row
+    return ok(mail_routing.receipt(parsed, routing))
 
 
 _public_paths = mount_public_utilities(

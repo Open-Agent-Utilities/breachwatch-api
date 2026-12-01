@@ -38,6 +38,32 @@ value but at least one recursive resolver did not. The other summary states are
 Repeat the request to retest and keep the JSON as a record. Resolver caches can
 persist. The VPS runtime uses the system `/usr/bin/dig` (BIND utilities).
 
+## Check email syntax and routing
+
+Call MCP tool `bw_email_routing` or send the same JSON with your bearer key
+to `POST /v1/email/routing`.
+
+```json
+{"email":"postmaster@identity-breach-response.org"}
+```
+
+The check accepts bare SMTP addresses, quoted local parts, internationalized
+domains and SMTPUTF8 local parts. The syntax result identifies addresses that
+require SMTPUTF8. DNS receives the public domain and published exchanger names.
+The response contains the canonical domain and leaves `mailbox_status` as
+`unknown`.
+
+`explicit_mx` indicates at least one sampled exchanger has a public address.
+`implicit_mx` indicates an A or AAAA route applies after confirmed absence of
+MX records. `no_mail` indicates a single valid null MX. `no_route` indicates
+confirmed absence of a usable route in the DNS answers. Resolver failures,
+incomplete results, contradictory null MX records, and exchanger aliases can
+return `unknown`. The check samples up to four exchangers in priority order.
+A usable route can have partial coverage if a lookup fails or the sample is
+capped. Complete DNS observations can be reused for 90 seconds and include
+their observation time.
+The gateway uses `idna` for normalization and `dig` for public DNS.
+
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
 - SQLite (WAL) for keys, metering, watches, invoices; Stripe (LIVE) subscriptions for paid tiers

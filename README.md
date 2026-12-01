@@ -118,6 +118,25 @@ unknown DNS. Invalid policies and `mode: none` skip the lookup.
 The scope is supplied text and explicit MX names. Live HTTPS serving, implicit
 mail routing, STARTTLS and mail server certificates require separate checks.
 
+## Verify the served MTA-STS policy
+
+Call MCP tool `bw_mta_sts_serving_proof` or send the same JSON with your bearer
+key to `POST /v1/email/mta-sts/serving-proof`.
+
+1. Send `{"domain":"example.com"}` and publish the returned TXT challenge at
+   the exact `authorization.challenge.record` name. The challenge is tied
+   to this domain and your key, and expires at the reported UTC time.
+2. With the same key, send the domain and `expected_policy_sha256` from the
+   supplied-text check. Each completed request uses one call.
+
+BreachWatch rechecks the TXT before fetching
+`https://mta-sts.<domain>/.well-known/mta-sts.txt`. It validates TLS for that
+hostname and reads up to 65536 bytes of plain text from HTTP 200. Redirects
+end the check. The receipt gives the exact byte-hash comparison and reports
+the served policy syntax separately. Differences in line endings or whitespace
+can change the digest. The proof covers one HTTPS observation. MTA-STS DNS
+discovery, MX coverage and SMTP delivery require separate checks.
+
 ## Discover SMTP TLS reporting destinations
 
 Call MCP tool `bw_tls_reporting_discovery` or send the same JSON with your

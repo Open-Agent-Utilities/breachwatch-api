@@ -594,14 +594,14 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import mail_routing, mta_sts, mta_sts_policy, tls_rpt
+from _shared_mirror import mail_routing, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
 from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
 from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.9.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, MTA-STS discovery and policy checks, SMTP TLS reporting discovery, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.10.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
 
 from _shared_mirror import nextjs_advisory
 
@@ -619,6 +619,8 @@ _MCP_TOOL_TABLE = [
      "method": "POST", "path": "/v1/email/mta-sts", "schema": mta_sts.SCHEMA, "body": True},
     {"name": "bw_mta_sts_policy_check", "description": mta_sts_policy.DESCRIPTION,
      "method": "POST", "path": "/v1/email/mta-sts/policy-check", "schema": mta_sts_policy.SCHEMA, "body": True},
+    {"name": "bw_mta_sts_serving_proof", "description": mta_sts_serving.DESCRIPTION,
+     "method": "POST", "path": "/v1/email/mta-sts/serving-proof", "schema": mta_sts_serving.SCHEMA, "body": True},
     {"name": "bw_tls_reporting_discovery", "description": tls_rpt.DESCRIPTION,
      "method": "POST", "path": "/v1/email/tls-reporting", "schema": tls_rpt.SCHEMA, "body": True},
     {"name": "bw_nextjs_advisory", "description": nextjs_advisory.DESCRIPTION, "method": "POST",
@@ -669,6 +671,7 @@ _dns_observations = Observations(parallel=3)
 _mail_routing_observations = Observations(parallel=3)
 _mta_sts_observations = Observations(parallel=3)
 _mta_sts_policy_mx_observations = Observations(parallel=3)
+_mta_sts_serving_observations = Observations(parallel=2)
 _tls_reporting_observations = Observations(parallel=3)
 
 
@@ -776,6 +779,27 @@ async def mta_sts_policy_check(request: Request, authpair: tuple = Depends(auth_
         )
     request.state.bw_key = row
     return ok(mta_sts_policy.receipt(domain, digest, policy, sample))
+
+
+@app.post("/v1/email/mta-sts/serving-proof", description=mta_sts_serving.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": mta_sts_serving.SCHEMA}}}})
+async def mta_sts_serving_proof(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request)
+    try:
+        domain, owner, expected = mta_sts_serving.request_values(body)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    observation = None
+    if expected is not None:
+        observation = await _mta_sts_serving_observations.get(
+            (domain, key_hash), lambda: asyncio.to_thread(mta_sts_serving.observe, domain, owner, key_hash),
+            cache_if=lambda _: False,
+        )
+    request.state.bw_key = row
+    return ok(mta_sts_serving.receipt(domain, owner, key_hash, expected, observation))
 
 
 @app.post("/v1/email/tls-reporting", description=tls_rpt.DESCRIPTION,

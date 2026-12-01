@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, MTA-STS discovery and policy checks, SMTP TLS reporting discovery, and Next.js advisory applicability.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -163,6 +163,25 @@
             "minLength": 1,
             "maxLength": 65536,
             "description": "Supplied MTA-STS policy text, up to 65536 UTF-8 bytes."
+          }
+        }
+      }
+    },
+    {
+      "name": "bw_mta_sts_serving_proof",
+      "description": "Compare a served MTA-STS HTTPS policy with a reviewed SHA-256 after DNS ownership verification.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["domain"],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {"type": "string", "maxLength": 254},
+          "expected_policy_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64,
+            "description": "Copy policy_sha256 from the supplied-text check. Omit to receive a DNS challenge."
           }
         }
       }

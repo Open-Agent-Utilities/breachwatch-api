@@ -14,7 +14,7 @@ h1{margin:30px 0 8px;font-size:26px}
 h2{margin:26px 0 8px;font-size:20px}
 code{background:#eee9fa;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
 pre code{background:none;padding:0}
-#dns-propagation pre,#email-routing pre,#mta-sts pre,#mta-sts-policy-check pre,#tls-reporting pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#dns-propagation pre,#email-routing pre,#mta-sts pre,#mta-sts-policy-check pre,#tls-reporting pre,#mail-transport pre{white-space:pre-wrap;overflow-wrap:anywhere}
 pre{background:#191333;color:#e6e1fa;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
@@ -59,7 +59,7 @@ async function getKey(){
 Everything derives from public reporting and passive outside-in scans of DNS/TLS/certificates.</p>
 
 <h2>MCP</h2>
-<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <code>bw_email_routing</code>, <code>bw_mta_sts_discovery</code>, <code>bw_mta_sts_policy_check</code>, <code>bw_mta_sts_serving_proof</code>, <code>bw_tls_reporting_discovery</code>, and <code>bw_nextjs_advisory</code>.</p>
+<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <code>bw_email_routing</code>, <code>bw_mta_sts_discovery</code>, <code>bw_mta_sts_policy_check</code>, <code>bw_mta_sts_serving_proof</code>, <code>bw_tls_reporting_discovery</code>, <code>bw_mail_transport</code>, and <code>bw_nextjs_advisory</code>.</p>
 
 <!-- public-tools-start -->
 <section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
@@ -107,7 +107,7 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <pre><code>{"domain":"example.com"}</code></pre>
 <p><code>published</code> includes the exact <code>policy_id</code>. Save it to compare with a later observation. The other results are <code>not_published</code> for an absent pointer, <code>invalid</code> for a malformed or conflicting pointer, and <code>unknown</code> when DNS cannot establish an answer.</p>
 <p>The response includes the queried name, the effective TXT owner when known and the observation time. The check uses one public DNS resolver. Use the <a href="#mta-sts-policy-check">MTA-STS policy and MX check</a> to validate supplied policy text against DNS.</p>
-<p>Use <a href="#tls-reporting">SMTP TLS reporting discovery</a> alongside this result to see the domain's advertised reporting destinations.</p>
+<p>Use <a href="#tls-reporting">SMTP TLS reporting discovery</a> for reporting destinations or get both in one <a href="#mail-transport">mail transport receipt</a>.</p>
 </section>
 
 <section id="mta-sts-policy-check" tabindex="-1"><h2>MTA-STS policy and MX check</h2>
@@ -133,6 +133,13 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <p>This reads the <code>_smtp._tls</code> TXT record from one public DNS resolver. It sends no reports and leaves destination availability unknown.</p>
 </section>
 <!-- public-tools-end -->
+<section id="mail-transport" tabindex="-1"><h2>Mail transport receipt</h2>
+<p>Call <code>bw_mail_transport</code> over MCP or send JSON with your BreachWatch key to <code>POST /v1/email/transport</code>.</p>
+<pre><code>{"domain":"example.com"}</code></pre>
+<p>The default receipt includes the MTA-STS DNS pointer and SMTP TLS reporting destinations. Add <code>policy</code> text for policy syntax and explicit MX coverage. Set <code>include_serving</code> to <code>true</code> with valid policy text to check the served copy. If the receipt returns a TXT challenge, publish it and retry with the same key.</p>
+<p>Each component has its own status, scope and observation time. If a checker is busy, the receipt includes the other results and a retry interval. Each completed receipt uses one call.</p>
+</section>
+
 <section id="nextjs-advisory" tabindex="-1"><h2>Next.js advisory applicability</h2>
 <p>Call <code>bw_nextjs_advisory</code> over MCP, or send the same JSON with your BreachWatch key to <code>POST /v1/advisories/nextjs</code>.</p>
 <p>Set <code>lockfile</code> to the contents of one npm <code>package-lock.json</code> (up to 128 KiB of UTF-8). The check covers the Next.js 15.5 range for <a href="https://github.com/advisories/GHSA-5j59-xgg2-r9c4">CVE-2025-67779</a>. It distinguishes the affected 15.5.8 version, the fix from 15.5.9 on that line, other versions and unresolved inventory.</p>

@@ -154,6 +154,24 @@ inconclusive DNS lookup (`unknown`). Save the dated observation alongside
 the MTA-STS result. This check reads DNS only. It sends no report and leaves
 destination availability unknown. See [RFC 8460 §3](https://www.rfc-editor.org/rfc/rfc8460.html#section-3).
 
+## Get a mail transport receipt
+
+Call MCP tool `bw_mail_transport` or send the same JSON with your bearer key
+to `POST /v1/email/transport`.
+
+```json
+{"domain":"example.com"}
+```
+
+By default the receipt has the `mta_sts` DNS pointer and `tls_reporting`
+destinations. Add `policy` text to populate `policy_check` with syntax and MX
+coverage. Set `include_serving` to `true` with valid policy text to populate
+`serving_proof`. If ownership proof is needed, publish the returned TXT
+challenge and retry with the same key. Invalid text still yields the DNS
+observations and a policy issue. A busy component returns `unavailable`
+with a retry interval. Each completed receipt uses one call, and its
+components retain their separate scopes and timestamps.
+
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
 - SQLite (WAL) for keys, metering, watches, invoices; Stripe (LIVE) subscriptions for paid tiers

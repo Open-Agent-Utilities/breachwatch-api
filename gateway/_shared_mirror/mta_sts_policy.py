@@ -88,6 +88,13 @@ def parse(policy):
             "mx_patterns": list(patterns), "ignored_duplicate_fields": sorted(duplicates)}
 
 
+def review(text):
+    try:
+        return parse(text)
+    except PolicyError as error:
+        return {"status": "invalid", "issue": error.issue}
+
+
 def observe_mx(domain):
     resolver, address = dns.RESOLVERS[0]
     name = domain + "."

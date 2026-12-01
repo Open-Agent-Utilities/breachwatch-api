@@ -159,7 +159,7 @@ async def meter_mw(request, call_next):
     kr = getattr(request.state, "bw_key", None)
     if kr is not None:
         incr(kr["key_hash"])
-        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"]) - 1))
+        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"])))
         resp.headers["X-BW-Tier"] = kr["tier"]
     return resp
 
@@ -262,18 +262,35 @@ def _flatten_txt(data_str: str) -> str:
     return "".join(frags) if frags else t.strip('"')
 
 
-def doh_query(name: str, rtype: str = "A") -> list[str]:
-    url = ("https://cloudflare-dns.com/dns-query?name=" + urllib.parse.quote(name)
-           + "&type=" + rtype)
-    req = urllib.request.Request(url, headers={"Accept": "application/dns-json"})
-    j = json.loads(urllib.request.urlopen(req, timeout=15).read())
-    out=[]
-    for a in j.get("Answer", []):
-        if a.get("type")==16:
-            out.append(_flatten_txt(a["data"]))
-        elif a.get("type") in (1,15):
-            out.append(a["data"])
-    return out
+def doh_query(name: str, rtype: str = "A", *, timeout: float = 15) -> list[str] | None:
+    from http.client import HTTPException as HTTPClientError
+    record_type = {"A": 1, "MX": 15, "TXT": 16, "CAA": 257}[rtype]
+    query = urllib.parse.urlencode({"name": name, "type": rtype})
+    req = urllib.request.Request("https://cloudflare-dns.com/dns-query?" + query,
+                                 headers={"Accept": "application/dns-json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            result = json.load(response)
+    except (OSError, ValueError, HTTPClientError):
+        return None
+    if not isinstance(result, dict) or result.get("TC") is True or result.get("Status") not in (0, 3):
+        return None
+    if result["Status"] == 3:
+        return []
+    answers = result.get("Answer", [])
+    if not isinstance(answers, list):
+        return None
+    records = []
+    for answer in answers:
+        if not isinstance(answer, dict):
+            return None
+        if answer.get("type") != record_type:
+            continue
+        data = answer.get("data")
+        if not isinstance(data, str) or not data.strip():
+            return None
+        records.append(_flatten_txt(data) if rtype == "TXT" else data)
+    return records
 
 def tls_info(domain: str) -> dict:
     try:
@@ -285,11 +302,11 @@ def tls_info(domain: str) -> dict:
         from email.utils import parsedate_to_datetime as _pd
         exp = _pd(ne) if ne else None
         days = (exp - datetime.now(exp.tzinfo)).days if exp else None
-        return {"has_tls": True, "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName",""),
+        return {"has_tls": True, "status": "present", "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName",""),
                 "expires_utc": exp.isoformat() if exp else "", "days_remaining": days,
                 "expiring_soon": days is not None and days < 21}
-    except Exception as e:
-        return {"has_tls": False, "note": str(e)[:100]}
+    except Exception:
+        return {"has_tls": None, "status": "unknown", "error": "tls_probe_failed"}
 
 def ct_subdomains(domain: str, limit: int = 25) -> list[str]:
     try:
@@ -307,28 +324,40 @@ def ct_subdomains(domain: str, limit: int = 25) -> list[str]:
 
 def exposure_audit(domain: str, include_ct: bool = False) -> dict:
     out = {"domain": domain, "audited_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    out["mx"] = doh_query(domain, "MX")[:8]
+    mx = doh_query(domain, "MX")
     txt = doh_query(domain, "TXT")
-    out["spf_record"] = next((t for t in txt if t.lower().startswith("v=spf1")), None)
-    out["spf_present"] = out["spf_record"] is not None
-    out["dmarc_record"] = doh_query("_dmarc." + domain, "TXT")
-    out["caa_present"] = bool(doh_query(domain, "CAA"))
+    spf = next((record for record in (txt or []) if record.lower().startswith("v=spf1")), None)
+    dmarc = doh_query("_dmarc." + domain, "TXT")
+    caa = doh_query(domain, "CAA")
+    out["mx"] = mx[:8] if mx is not None else None
+    out["spf_record"] = spf
+    out["spf_present"] = bool(spf) if txt is not None else None
+    out["dmarc_record"] = dmarc
+    out["caa_present"] = bool(caa) if caa is not None else None
+    checks = {"mx": None if mx is None else bool(mx), "spf": out["spf_present"],
+              "dmarc": None if dmarc is None else bool(dmarc), "caa": out["caa_present"]}
+    out["dns_checks"] = {key: "unknown" if value is None else "present" if value else "absent"
+                         for key, value in checks.items()}
     out["tls"] = tls_info(domain)
     posture, notes = [], []
-    if not out["mx"]: posture.append("no-mx"), notes.append("domain receives no mail (parked or misconfigured)")
-    if not out["spf_present"]:
+    if checks["mx"] is False:
+        posture.append("no-mx")
+        notes.append("No MX record observed for this name")
+    if out["spf_present"] is False:
         posture.append("no-spf")
-        notes.append("inbound spoofing possible" if out["mx"] else "no SPF and no MX (parked domain)")
-    if out["mx"] and not out["dmarc_record"]: posture.append("no-dmarc"), notes.append("no DMARC policy — spoofed-mail risk elevated")
-    if out["tls"].get("expiring_soon"): posture.append("tls-expiring"), notes.append("TLS certificate expires within 21 days")
-    if not out["tls"].get("has_tls"): posture.append("no-tls-443"), notes.append("no TLS on :443 — traffic would be plaintext")
+        notes.append("No SPF record observed for this name")
+    if mx and checks["dmarc"] is False:
+        posture.append("no-dmarc")
+        notes.append("No direct DMARC policy record observed for this name")
+    if out["tls"].get("expiring_soon"):
+        posture.append("tls-expiring")
+        notes.append("TLS certificate expires within 21 days")
+    if out["tls"].get("has_tls") is None:
+        notes.append("TLS probe did not produce a verified result")
     out["posture_flags"] = posture
     out["notes"] = notes
     if include_ct:
         out["ct_subdomains"] = ct_subdomains(domain)
-        if out["ct_subdomains"]:
-            notes2 = f"{len(out['ct_subdomains'])} historical subdomains found in Certificate Transparency logs — review for forgotten/abandoned hosts"
-            out["notes"].append(notes2)
     return out
 
 # --------------------------------------------------------------------------
@@ -374,8 +403,15 @@ async def exposure(request: Request, domain: str, ct: int = 0, authpair: tuple =
     if cached:
         age_min = (datetime.now(timezone.utc) -
                    datetime.fromisoformat(cached["audited_utc"])).total_seconds()/60
-        if age_min < (1440 if row["tier"] == "free" else 60):
-            return ok({**json.loads(cached["result_json"]), "cached_minutes_ago": round(age_min)})
+        previous = json.loads(cached["result_json"])
+        if "dns_checks" in previous and (not include_ct or "ct_subdomains" in previous):
+            ttl_minutes = 1440 if row["tier"] == "free" else 60
+            if "unknown" in previous["dns_checks"].values() or previous["tls"]["status"] == "unknown":
+                ttl_minutes = 5
+            if age_min < ttl_minutes:
+                if not include_ct:
+                    previous.pop("ct_subdomains", None)
+                return ok({**previous, "cached_minutes_ago": round(age_min)})
     data = await asyncio.get_event_loop().run_in_executor(None, exposure_audit, domain.lower(), include_ct)
     with _LOCK, conn() as c:
         c.execute("INSERT INTO audits(domain,result_json,audited_utc) VALUES(?,?,?) "
@@ -553,22 +589,13 @@ def home(): return (STATIC / "bw_home.html").read_text()
 def docs(): return (STATIC / "bw_docs.html").read_text()
 
 
-@app.get("/.well-known/mcp-manifest.json")
-def mcp_manifest():
-    return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))
 
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
-import sys as _sys, ast
+import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
-from mcp_transport import build_mcp_router, _proxy
-import urllib.request as _uq
+from mcp_transport import build_mcp_router, _proxy, format_tool_path
 
-def _mcp_selfkey():
-    req = _uq.Request("http://127.0.0.1:8803/keys/self-serve",
-        data=b'{"email":"mcp-proxy@internal"}', headers={"Content-Type":"application/json"}, method="POST")
-    return json.loads(_uq.urlopen(req, timeout=60).read())["data"]["api_key"]
 
-_MCP_PROXY_KEY = {"k": 'bw_JAJlBOSLmnchrZuemylkc7V3EfQ8Uwo4'}
 _MCP_PORT = 8803
 _MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.1.0', 'Breach-news monitoring and passive domain exposure audits.')
 
@@ -577,37 +604,30 @@ _MCP_TOOL_TABLE = [
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": 'bw_news', "description": 'Breach-news headlines for a keyword', "method": 'GET', "path": '/v1/breaches/search?q={keyword}',
      "schema": {'type': 'object', 'properties': {'keyword': {'type': 'string', 'default': 'breach'}}}, "body": None},
+    {'name': 'bw_email_auth', 'description': 'Inspect published DMARC, SPF, MX and optional DKIM records.', 'method': 'POST', 'path': '/v1/email/auth-check', 'schema': {'type': 'object', 'required': ['domain'], 'properties': {'domain': {'type': 'string'}, 'selector': {'type': 'string'}, 'refresh': {'type': 'boolean', 'default': False}}}, 'body': True},
 ]
 
-def _mcp_handler(tool, args):
+def _mcp_handler(tool, args, caller_key):
     props = (tool.get("schema") or {}).get("properties", {})
     filled = {k: v for k, v in args.items()}
     for k, spec_ in props.items():
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
-    class _D(dict):
-        def __missing__(self,k): return ""
-    A=_D(filled)
-    path = tool["path"].format_map(A)
-    token = _MCP_PROXY_KEY["k"]
-    payload = None
-    if tool["method"] == "POST" and tool["body"]:
-        payload = _smartparse({k: (v.format_map(_D(filled)) if isinstance(v, str) else v)
-                               for k, v in tool["body"].items()})
-    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=token, payload=payload)
+    path = format_tool_path(tool["path"], filled)
+    if tool["name"] == "bw_email_auth":
+        payload = {field: filled[field] for field in ("domain", "selector", "refresh") if field in filled}
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key, payload=payload)
+    else:
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-                 "handler": (lambda a, t=t: _mcp_handler(t, a))} for t in _MCP_TOOL_TABLE]
-app.include_router(build_mcp_router(_MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools))
+                 "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+app.include_router(build_mcp_router(
+    _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
+    manifest=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()),
+))
 
-def _smartparse(d):
-    out={}
-    for k,v in d.items():
-        if isinstance(v,str):
-            try: out[k]=ast.literal_eval(v)
-            except Exception: out[k]=v
-        else: out[k]=v
 
 # ---- ownership proof files (Grok/Glama, static per Atlas) ----
 _GLAMA_JSON = '{"$schema":"https://glama.ai/mcp/schemas/connector.json","claim":"glama_claim_Q6AAcY25nPulVnvCOiu3KagUTXl2RU4E"}'
@@ -623,6 +643,44 @@ def _registry_auth():
 # ---- SEO: sitemap.xml + robots.txt (shared module) ----
 import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
-from seo import mount_seo_routes as _msr, audit_pages as _audp
-_SEO_INFO = _msr(app, 'breachwatch')
+from _shared_mirror.mail_checks import MAIL_PAGE, mail_observation, selector_value
+from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
+
+_mail_observations = Observations(parallel=3)
+
+
+async def _email_auth_report(domain, body):
+    selector = selector_value(body.get("selector"), domain)
+    refresh = body.get("refresh", False)
+    if type(refresh) is not bool:
+        raise ValueError("The refresh field must be true or false.")
+    key = ("mail", domain, selector)
+    if refresh:
+        _mail_observations.items.pop(key, None)
+    return await _mail_observations.get(
+        key, lambda: mail_observation(domain, selector, lambda name, kind: doh_query(name, kind, timeout=3)), ttl=90,
+        cache_if=lambda report: all(check["status"] != "unknown" for check in report["checks"].values()),
+    )
+
+
+@app.post("/v1/email/auth-check")
+async def email_auth_check(request: Request, authpair: tuple = Depends(auth_dep)):
+    from _shared_mirror.public_utility import json_object
+    row, _ = authpair
+    request.state.bw_key = row
+    body = await json_object(request)
+    try:
+        return ok(await _email_auth_report(domain_name(body.get("domain")), body))
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+
+
+_public_paths = mount_public_utilities(
+    app, origin="https://identity-breach-response.org", brand="BreachWatch",
+    contact="support@identity-breach-response.org", static=STATIC,
+    pages={"/dmarc-checker": {**MAIL_PAGE, "read": _email_auth_report}},
+)
+
+from _shared_mirror.seo import mount_seo_routes as _msr, audit_pages as _audp
+_SEO_INFO = _msr(app, 'breachwatch', extra_paths=_public_paths)
 

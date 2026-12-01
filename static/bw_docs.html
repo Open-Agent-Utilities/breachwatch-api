@@ -59,5 +59,8 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <p>Manifest: <code>/.well-known/mcp-manifest.json</code>. Tools: bw_breach_feed, bw_breach_search, bw_exposure_audit.</p>
 
 <footer>BreachWatch · Open Agents · support@identity-breach-response.org</footer>
+<!-- public-tools-start -->
+<section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again.</p></section>
+<!-- public-tools-end -->
 </body>
 </html>

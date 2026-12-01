@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -286,6 +286,55 @@
                 "format": "date-time"
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "name": "bw_dmarc_cutover",
+      "description": "Compare one before and one after DMARC aggregate XML report for an exact, caller-verified DNS zone. Returns coverage and alignment changes or typed inconclusive reasons.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "zone",
+          "cutover_utc"
+        ],
+        "properties": {
+          "zone": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Exact DNS cutover zone."
+          },
+          "cutover_utc": {
+            "type": "string",
+            "maxLength": 25,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\\+00:00)$",
+            "description": "UTC cutover timestamp to the second."
+          },
+          "before_xml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 131072
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Uncompressed DMARC aggregate XML. Omit or set null if unavailable."
+          },
+          "after_xml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 131072
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Uncompressed DMARC aggregate XML. Omit or set null if unavailable."
           }
         }
       }

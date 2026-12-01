@@ -594,14 +594,14 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import dns_cutover, mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
+from _shared_mirror import dmarc_cutover, dns_cutover, mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
 from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
 from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.13.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.14.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
 
 from _shared_mirror import nextjs_advisory
 
@@ -615,6 +615,8 @@ _MCP_TOOL_TABLE = [
      "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
     {"name": "bw_cutover_verify", "description": dns_cutover.DESCRIPTION,
      "method": "POST", "path": "/v1/dns/cutover", "schema": dns_cutover.SCHEMA, "body": True},
+    {"name": "bw_dmarc_cutover", "description": dmarc_cutover.DESCRIPTION,
+     "method": "POST", "path": "/v1/email/dmarc-cutover", "schema": dmarc_cutover.SCHEMA, "body": True},
     {"name": "bw_email_routing", "description": mail_routing.DESCRIPTION,
      "method": "POST", "path": "/v1/email/routing", "schema": mail_routing.SCHEMA, "body": True},
     {"name": "bw_mta_sts_discovery", "description": mta_sts.DESCRIPTION,
@@ -676,6 +678,7 @@ _cutover_observations = Observations(parallel=2)
 _cutover_proofs = Observations(parallel=2)
 _cutover_authorization = Path(DB_PATH).parent / "cutover-pilot" / "authorization.json"
 _cutover_signer = Path(DB_PATH).parent / "cutover-proof.key"
+_dmarc_cutover_budget = PublicBudget()
 _mail_routing_observations = Observations(parallel=3)
 _mta_sts_observations = Observations(parallel=3)
 _mta_sts_policy_mx_observations = Observations(parallel=3)
@@ -726,6 +729,20 @@ async def dns_propagation(request: Request, authpair: tuple = Depends(auth_dep))
     return ok(dns_report(name, kind, expected, sample))
 
 
+async def _cutover_zone_authorization(zone, key_hash, *, challenge_only=False):
+    if dns_cutover.pilot_allows(_cutover_authorization, key_hash, zone):
+        return {"status": "verified", "method": "operator_pilot"}
+    secret = dns_cutover.signing_key(_cutover_signer)
+    if secret is None:
+        raise HTTPException(503, detail="DNS cutover proof is temporarily unavailable.")
+    if challenge_only:
+        return dns_cutover.challenge(secret, key_hash, zone)
+    return await _cutover_proofs.get(
+        (zone, key_hash), lambda: asyncio.to_thread(dns_cutover.authorize, secret, key_hash, zone),
+        cache_if=lambda _: False,
+    )
+
+
 @app.post("/v1/dns/cutover", description=dns_cutover.DESCRIPTION,
           openapi_extra={"requestBody": {"required": True, "content": {
               "application/json": {"schema": dns_cutover.SCHEMA}}}})
@@ -740,18 +757,8 @@ async def dns_cutover_verify(request: Request, authpair: tuple = Depends(auth_de
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     key_hash = row["key_hash"]
-    if dns_cutover.pilot_allows(_cutover_authorization, key_hash, zone):
-        authorization = {"status": "verified", "method": "operator_pilot"}
-    else:
-        secret = dns_cutover.signing_key(_cutover_signer)
-        if secret is None:
-            raise HTTPException(503, detail="DNS cutover proof is temporarily unavailable.")
-        if plan is None:
-            return ok({"zone": zone, "authorization": dns_cutover.challenge(secret, key_hash, zone)})
-        authorization = await _cutover_proofs.get(
-            (zone, key_hash), lambda: asyncio.to_thread(dns_cutover.authorize, secret, key_hash, zone),
-            cache_if=lambda _: False,
-        )
+    authorization = await _cutover_zone_authorization(zone, key_hash, challenge_only=plan is None)
+    if plan is not None and authorization.get("method") != "operator_pilot":
         request.state.bw_key = row
     if plan is None or authorization["status"] != "verified":
         return ok({"zone": zone, "authorization": authorization})
@@ -761,6 +768,26 @@ async def dns_cutover_verify(request: Request, authpair: tuple = Depends(auth_de
     result = dns_cutover.with_comparison(sample, previous)
     request.state.bw_key = row
     return ok({**result, "authorization": authorization})
+
+
+@app.post("/v1/email/dmarc-cutover", description=dmarc_cutover.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": dmarc_cutover.SCHEMA}}}})
+async def dmarc_cutover_comparison(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        body = await json_object(request, max_bytes=dmarc_cutover.MAX_BODY_BYTES)
+        zone, cutover, documents = dmarc_cutover.request_values(body)
+    except RecursionError:
+        raise HTTPException(400, detail="The DMARC cutover request is too deeply nested.") from None
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    _dmarc_cutover_budget.spend(key_hash)
+    authorization = await _cutover_zone_authorization(zone, key_hash)
+    result = dmarc_cutover.compare(zone, cutover, documents, authorization)
+    request.state.bw_key = row
+    return ok(result)
 
 
 @app.post("/v1/email/routing", description=mail_routing.DESCRIPTION,

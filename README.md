@@ -88,6 +88,44 @@ The gateway reads its persistent 32-byte cutover signing key from
 `cutover-proof.key` alongside the database. Provision it with owner-only
 permissions. Rotating it invalidates issued TXT challenges.
 
+## Compare DMARC outcomes around a cutover
+
+Use the same BreachWatch key and exact-zone TXT proof as the DNS cutover
+tool above. Call `bw_dmarc_cutover` or send the same JSON to
+`POST /v1/email/dmarc-cutover`. Supply the UTC cutover time to the second
+and the original, uncompressed aggregate XML for each period.
+
+```bash
+jq -n --arg zone example.com --arg cutover 2026-11-30T00:00:00Z \
+  --rawfile before before.xml --rawfile after after.xml \
+  '{zone:$zone,cutover_utc:$cutover,before_xml:$before,after_xml:$after}' \
+  > dmarc-comparison.json
+curl -fsS https://identity-breach-response.org/v1/email/dmarc-cutover \
+  -H "Authorization: Bearer ${BREACHWATCH_API_KEY}" \
+  -H 'Content-Type: application/json' --data-binary @dmarc-comparison.json
+```
+
+The policy domain and each counted Header From must match the verified
+zone. Results show exclusions, report windows, and message-weighted SPF,
+DKIM and DMARC alignment from `policy_evaluated`. DMARC counts each
+message at most once if SPF or DKIM aligned. A `comparable` result adds
+percentage-point changes. It requires two distinct reports with the same
+declared organization and contact, at least 100 in-scope messages in each
+period, and complete equal-length windows on either side of the cutover.
+For minute-aligned windows, a reported end at the last second of a minute
+includes that second. The gap can be at most one reporting period. A missing,
+thin, incompatible or invalid report gives `inconclusive`, stable reasons,
+and no rate delta.
+`authorization_required` means the zone proof must be completed first.
+
+The input can be RFC 9990 namespaced XML or legacy unnamespaced XML, up to
+128 KiB per report and 384 KiB per request. Omit a report or use `null` if
+it is unavailable. Comparisons describe caller-supplied observations from a
+declared receiver. The response omits reporter identities, IDs and source
+IPs. The comparison neither establishes inbox delivery nor attributes a
+change to the cutover. Each completed comparison or proof lookup uses
+one quota unit.
+
 ## Check email syntax and routing
 
 Call MCP tool `bw_email_routing` or send the same JSON with your bearer key

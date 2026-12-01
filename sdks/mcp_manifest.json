@@ -61,6 +61,61 @@
           }
         }
       }
+    },
+    {
+      "name": "bw_dns_propagation",
+      "description": "Compare one expected TXT or MX record across sampled authoritative servers, Cloudflare and Google Public DNS.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Exact DNS owner, including labels such as _dmarc."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "TXT",
+              "MX"
+            ]
+          },
+          "expected": {
+            "description": "TXT as an unquoted, case-sensitive value, or MX as priority and exchange.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "object",
+                "required": [
+                  "priority",
+                  "exchange"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "priority": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "exchange": {
+                    "type": "string",
+                    "maxLength": 254
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "tiers": {

@@ -594,10 +594,13 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
+from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
+from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
+from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.1.0', 'Breach-news monitoring and passive domain exposure audits.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.2.0', 'Breach-news monitoring, passive domain exposure audits and mail DNS propagation.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'bw_audit', "description": 'Passive domain exposure audit (SPF/DMARC/TLS)', "method": 'GET', "path": '/v1/exposure/{domain}/audit',
@@ -605,6 +608,8 @@ _MCP_TOOL_TABLE = [
     {"name": 'bw_news', "description": 'Breach-news headlines for a keyword', "method": 'GET', "path": '/v1/breaches/search?q={keyword}',
      "schema": {'type': 'object', 'properties': {'keyword': {'type': 'string', 'default': 'breach'}}}, "body": None},
     {'name': 'bw_email_auth', 'description': 'Inspect published DMARC, SPF, MX and optional DKIM records.', 'method': 'POST', 'path': '/v1/email/auth-check', 'schema': {'type': 'object', 'required': ['domain'], 'properties': {'domain': {'type': 'string'}, 'selector': {'type': 'string'}, 'refresh': {'type': 'boolean', 'default': False}}}, 'body': True},
+    {"name": "bw_dns_propagation", "description": DNS_PROPAGATION_DESCRIPTION,
+     "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -614,11 +619,10 @@ def _mcp_handler(tool, args, caller_key):
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
     path = format_tool_path(tool["path"], filled)
+    payload = filled if tool["body"] else None
     if tool["name"] == "bw_email_auth":
-        payload = {field: filled[field] for field in ("domain", "selector", "refresh") if field in filled}
-        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key, payload=payload)
-    else:
-        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key)
+        payload = {field: filled[field] for field in props if field in filled}
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key, payload=payload)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
@@ -644,10 +648,11 @@ def _registry_auth():
 import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
 from _shared_mirror.mail_checks import MAIL_PAGE, mail_observation, selector_value
-from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
+from _shared_mirror.public_utility import Observations, domain_name, json_object, mount_public_utilities
 
 _mail_observations = Observations(parallel=2)
 _mail_agent_observations = Observations(parallel=3)
+_dns_observations = Observations(parallel=3)
 
 
 async def _email_auth_report(domain, body, *, observations=_mail_observations):
@@ -666,7 +671,6 @@ async def _email_auth_report(domain, body, *, observations=_mail_observations):
 
 @app.post("/v1/email/auth-check")
 async def email_auth_check(request: Request, authpair: tuple = Depends(auth_dep)):
-    from _shared_mirror.public_utility import json_object
     row, _ = authpair
     body = await json_object(request)
     try:
@@ -675,6 +679,23 @@ async def email_auth_check(request: Request, authpair: tuple = Depends(auth_dep)
         raise HTTPException(400, detail=str(error)) from None
     request.state.bw_key = row
     return ok(result)
+
+
+@app.post("/v1/dns/propagation", description=DNS_PROPAGATION_DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": DNS_PROPAGATION_SCHEMA}}}})
+async def dns_propagation(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=6144)
+    try:
+        name, kind, expected = dns_request_values(body)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    sample = await _dns_observations.get(
+        (name, kind), lambda: asyncio.to_thread(observe_dns, name, kind), cache_if=lambda _: False,
+    )
+    request.state.bw_key = row
+    return ok(dns_report(name, kind, expected, sample))
 
 
 _public_paths = mount_public_utilities(

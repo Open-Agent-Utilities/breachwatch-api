@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <link rel="canonical" href="https://identity-breach-response.org/docs">
-<meta name="description" content="Audit and breach-news endpoints documentation">
+<meta name="description" content="BreachWatch API and MCP tools for breach news, email authentication and DNS propagation">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BreachWatch API Documentation</title>
@@ -12,7 +12,9 @@ header{border-bottom:1px solid #e6e1f2;padding:14px 0;display:flex;justify-conte
 a{color:#7c3aed;text-decoration:none}
 h1{margin:30px 0 8px;font-size:26px}
 h2{margin:26px 0 8px;font-size:20px}
-code{background:#eee9fa;padding:2px 5px;border-radius:4px}
+code{background:#eee9fa;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre code{background:none;padding:0}
+#dns-propagation pre{white-space:pre-wrap;overflow-wrap:anywhere}
 pre{background:#191333;color:#e6e1fa;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
@@ -24,9 +26,10 @@ footer{border-top:1px solid #e6e1f2;margin-top:48px;padding:18px 0;color:#6b6680
 <body>
 <header><b>BreachWatch API Reference</b><a href="/">← home</a></header>
 
+<main>
 <h1>Get a free key</h1>
 <p>Enter email — Scout key (20 calls/mo) issued instantly.</p>
-<input id="ks-email" type="email" placeholder="you@example.com">
+<input id="ks-email" type="email" placeholder="you@example.com" aria-label="Email address">
 <button onclick="getKey()">Get my key</button>
 <pre id="ks-result" style="display:none"></pre>
 <script>
@@ -56,11 +59,18 @@ async function getKey(){
 Everything derives from public reporting and passive outside-in scans of DNS/TLS/certificates.</p>
 
 <h2>MCP</h2>
-<p>Manifest: <code>/.well-known/mcp-manifest.json</code>. Tools: bw_breach_feed, bw_breach_search, bw_exposure_audit.</p>
+<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code> and <code>bw_dns_propagation</code>.</p>
 
-<footer>BreachWatch · Open Agents · support@identity-breach-response.org</footer>
 <!-- public-tools-start -->
-<section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again.</p></section>
+<section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
+<p>After publishing a TXT or MX change, call <code>bw_dns_propagation</code> from an agent or send the same JSON to <code>POST /v1/dns/propagation</code> with your BreachWatch key.</p>
+<pre><code>{"name":"_dmarc.example.com","type":"TXT","expected":"v=DMARC1; p=reject"}</code></pre>
+<pre><code>{"name":"example.com","type":"MX","expected":{"priority":10,"exchange":"mail.example.com"}}</code></pre>
+<p>Each result records the lookup time and tells you which of the sampled servers saw the expected record. It includes the observed values, answer TTLs, and an unknown status when a DNS reply could not be verified. Retest with the same arguments and keep the JSON to compare results.</p>
+<p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other records of the same type can coexist.</p></section>
+<section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again. After changing a record, use the <a href="#dns-propagation">DNS propagation check</a>.</p></section>
 <!-- public-tools-end -->
+</main>
+<footer>BreachWatch · Open Agents · support@identity-breach-response.org</footer>
 </body>
 </html>

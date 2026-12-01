@@ -601,7 +601,7 @@ from _shared_mirror.dns_propagation import observe as observe_dns, report as dns
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.4.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.5.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing, and Next.js advisory applicability.')
 
 from _shared_mirror import nextjs_advisory
 

@@ -14,7 +14,7 @@ curl -X POST https://identity-breach-response.org/mcp -H 'Content-Type: applicat
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-## Verify a TXT or MX change
+## Verify a TXT, MX, or CNAME change
 
 Call MCP tool `bw_dns_propagation`, or POST the same JSON to
 `/v1/dns/propagation` with a BreachWatch bearer key.
@@ -26,7 +26,17 @@ Call MCP tool `bw_dns_propagation`, or POST the same JSON to
 For MX use `"type":"MX","expected":{"priority":10,"exchange":"mail.example.com"}`.
 Use priority 0 and exchange `.` for a null MX. TXT matches the exact UTF-8 bytes
 (up to 1024), joining DNS character strings. MX matches both fields. The check
-tests for presence of one value at the exact name, even if other values coexist.
+tests for presence of one value at the exact name, even if other TXT or MX values coexist.
+
+For hosted DKIM or a service alias, send a CNAME target as text:
+
+```json
+{"name":"selector1._domainkey.example.com","type":"CNAME","expected":"selector1.example._domainkey.provider.example.org"}
+```
+
+CNAME matches the immediate target at the queried owner, ignoring case and an
+optional trailing dot. The check does not follow the alias chain. A response
+showing DNAME synthesis or multiple distinct CNAME targets is inconclusive.
 
 The report includes `observed_utc`, matching states and observed answer TTLs
 for Cloudflare, Google and up to two authoritative nameservers, discovered via

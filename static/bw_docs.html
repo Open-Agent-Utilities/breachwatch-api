@@ -59,7 +59,7 @@ async function getKey(){
 Everything derives from public reporting and passive outside-in scans of DNS/TLS/certificates.</p>
 
 <h2>MCP</h2>
-<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <code>bw_email_routing</code>, <code>bw_mta_sts_discovery</code>, <code>bw_mta_sts_policy_check</code>, <code>bw_mta_sts_serving_proof</code>, <code>bw_tls_reporting_discovery</code>, <code>bw_mail_transport</code>, and <code>bw_nextjs_advisory</code>.</p>
+<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <a href="#dns-cutover"><code>bw_cutover_verify</code></a>, <code>bw_email_routing</code>, <code>bw_mta_sts_discovery</code>, <code>bw_mta_sts_policy_check</code>, <code>bw_mta_sts_serving_proof</code>, <code>bw_tls_reporting_discovery</code>, <code>bw_mail_transport</code>, and <code>bw_nextjs_advisory</code>.</p>
 
 <!-- public-tools-start -->
 <section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
@@ -93,7 +93,14 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other TXT, MX, A, or AAAA values of the same type can coexist.</p></section>
 <section id="dns-cutover" tabindex="-1"><h2>DNS cutover verification pilot</h2>
 <p>Call <code>bw_cutover_verify</code> or <code>POST /v1/dns/cutover</code> with the authorized pilot bearer key. Send one zone and three to five unique expectations. Use <code>null</code> to expect an absent record. This example uses a sample zone:</p>
-<pre>{"zone":"example.com","rules":[{"name":"_change.example.com","type":"TXT","expected":"v2"},{"name":"_control.example.com","type":"TXT","expected":"stable"},{"name":"_retired.example.com","type":"TXT","expected":null}]}</pre>
+<pre>{
+  "zone": "example.com",
+  "rules": [
+    {"name": "_change.example.com", "type": "TXT", "expected": "v2"},
+    {"name": "_control.example.com", "type": "TXT", "expected": "stable"},
+    {"name": "_retired.example.com", "type": "TXT", "expected": null}
+  ]
+}</pre>
 <p>Each result separates sampled authoritative servers from Cloudflare and Google Public DNS. Compare observed records, TTLs and unknown results. A lagging resolver flag describes a disagreement with sampled authority. A successful batch uses one quota unit.</p>
 <p>Save the response's <code>data</code> object and send it as <code>previous_receipt</code> with the same plan to compare the DNS evidence. The comparison labels that baseline as caller-supplied and unverified. Remaining TTL and observation time are excluded from record-change decisions.</p></section>
 <section id="email-routing" tabindex="-1"><h2>Email syntax and routing</h2>

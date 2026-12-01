@@ -24,17 +24,18 @@ if not os.access(DIG, os.X_OK):
 DNS_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
 TXT_FRAGMENT = re.compile(r'"((?:[^"\\]|\\.)*)"')
 TXT_ESCAPE = re.compile(rb"\\([0-9]{3}|.)")
+ADDRESS_TYPES = {"A": ipaddress.IPv4Address, "AAAA": ipaddress.IPv6Address}
 
-DESCRIPTION = "Compare one expected TXT, MX, or CNAME record across sampled authoritative servers, Cloudflare and Google Public DNS."
+DESCRIPTION = "Compare one expected TXT, MX, CNAME, A, or AAAA record across sampled authoritative servers, Cloudflare and Google Public DNS."
 SCHEMA = {
     "type": "object",
     "required": ["name", "type", "expected"],
     "additionalProperties": False,
     "properties": {
         "name": {"type": "string", "maxLength": 254, "description": "Exact DNS owner, including labels such as _dmarc."},
-        "type": {"type": "string", "enum": ["TXT", "MX", "CNAME"]},
+        "type": {"type": "string", "enum": ["TXT", "MX", "CNAME", "A", "AAAA"]},
         "expected": {
-            "description": "TXT as an unquoted, case-sensitive value, MX as priority and exchange, or CNAME as an immediate target name (case-insensitive, up to 254 characters).",
+            "description": "TXT text, MX priority and exchange, CNAME immediate target (up to 254 characters), A IPv4 literal, or AAAA IPv6 literal.",
             "anyOf": [
                 {"type": "string", "maxLength": 1024},
                 {"type": "object", "required": ["priority", "exchange"], "additionalProperties": False,
@@ -62,28 +63,41 @@ def owner_name(value: object, *, service_labels: bool = True) -> str:
     return name + "."
 
 
-def _cname_name(value: object) -> str:
+def _dns_idna_name(value: object) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= 254:
-        raise ValueError("Enter a CNAME name of at most 254 characters.")
+        raise ValueError("Enter a DNS name of at most 254 characters.")
     value = value.strip().translate(str.maketrans("。．｡", "..."))
     if not value.isascii():
         if idna is None:
-            raise ValueError("Use an ASCII or punycode CNAME name.")
+            raise ValueError("Use an ASCII or punycode DNS name.")
         try:
             labels = value.split(".")
             value = ".".join(label if label.isascii() else
                              idna.encode(label, uts46=True, std3_rules=True, transitional=False).decode("ascii")
                              for label in labels)
         except UnicodeError:
-            raise ValueError("Enter a valid CNAME name.") from None
+            raise ValueError("Enter a valid DNS name.") from None
     return owner_name(value)
+
+
+def _address_value(kind: str, value: object) -> str:
+    family = "IPv4" if kind == "A" else "IPv6"
+    if not isinstance(value, str) or not 1 <= len(value) <= 64 or "%" in value:
+        raise ValueError(f"Expected {kind} must be a single {family} address.")
+    try:
+        return str(ADDRESS_TYPES[kind](value.strip()))
+    except ValueError:
+        raise ValueError(f"Expected {kind} must be a single {family} address.") from None
 
 
 def request_values(body: dict) -> tuple[str, str, bytes | tuple[int, str] | str]:
     if set(body) != {"name", "type", "expected"}:
         raise ValueError("Send name, type and expected.")
     record_type = body["type"]
-    name = _cname_name(body["name"]) if record_type == "CNAME" else owner_name(body["name"])
+    if not isinstance(record_type, str):
+        raise ValueError("Send one DNS record type as text.")
+    normalize_name = _dns_idna_name if record_type == "CNAME" or record_type in ADDRESS_TYPES else owner_name
+    name = normalize_name(body["name"])
     expected = body["expected"]
     if record_type == "TXT" and isinstance(expected, str):
         try:
@@ -101,8 +115,10 @@ def request_values(body: dict) -> tuple[str, str, bytes | tuple[int, str] | str]
                 return name, record_type, (priority, exchange)
             return name, record_type, (priority, owner_name(exchange, service_labels=False))
     if record_type == "CNAME" and isinstance(expected, str):
-        return name, record_type, _cname_name(expected)
-    raise ValueError("Use TXT text, MX priority and exchange, or a CNAME target name.")
+        return name, record_type, _dns_idna_name(expected)
+    if record_type in ADDRESS_TYPES:
+        return name, record_type, _address_value(record_type, expected)
+    raise ValueError("Use TXT text, MX priority and exchange, a CNAME target name, or an A or AAAA address.")
 
 
 @dataclass(frozen=True)
@@ -199,8 +215,9 @@ def _source_zone(primary: str, name: str, kind: str) -> str | None:
     def discover(owner):
         reply = query(primary, owner, "SOA")
         # A recursive SOA lookup can follow the alias and return authority
-        # records for its target, including an ancestor of the original name.
-        if kind == "CNAME" and any(row.owner == owner and row.kind == "CNAME" for row in reply.answers):
+        # records for its target. Reject this candidate and let the caller try the parent.
+        if (kind == "CNAME" or kind in ADDRESS_TYPES) and any(
+                row.owner == owner and row.kind == "CNAME" for row in reply.answers):
             return None
         return _zone(reply, owner)
 
@@ -299,18 +316,23 @@ def _view(source: str, name: str, kind: str, expected, reply: Reply, *, zone=Non
     if zone and not reply.authoritative:
         return {**view, "dns_status": "not_authoritative"}
     records = [record for record in reply.answers if record.owner == name and record.kind == kind]
+    if (kind == "CNAME" or kind in ADDRESS_TYPES) and any(
+            record.kind == "DNAME" and record.owner != name and _encloses(record.owner, name)
+            for record in reply.answers):
+        return {**view, "dns_status": "synthetic_cname"}
+    owner_alias = any(record.kind == "CNAME" and record.owner == name for record in reply.answers)
     if kind == "CNAME":
-        if any(record.kind == "DNAME" and record.owner != name and _encloses(record.owner, name)
-               for record in reply.answers):
-            return {**view, "dns_status": "synthetic_cname"}
         # A CNAME query asks for this RRset itself. NXDOMAIN with an
         # exact-owner CNAME is contradictory here, unlike a chained A lookup.
         if records and (reply.status != "noerror" or any(
                 record.owner == name and record.kind not in {"CNAME", "RRSIG", "NSEC", "NSEC3", "SIG", "KEY"}
                 for record in reply.answers)):
             return {**view, "dns_status": "conflicting_cname_reply"}
+    if kind in ADDRESS_TYPES and records and (owner_alias or reply.status != "noerror"):
+        return {**view, "dns_status": "conflicting_address_reply"}
     if records and reply.status == "noerror":
-        parse = {"TXT": _txt, "MX": _mx, "CNAME": _cname_name}[kind]
+        parse = (lambda data: _address_value(kind, data)) if kind in ADDRESS_TYPES else {
+            "TXT": _txt, "MX": _mx, "CNAME": _dns_idna_name}[kind]
         try:
             values = [(parse(record.data), record.ttl) for record in records]
         except (ValueError, UnicodeError):
@@ -320,7 +342,7 @@ def _view(source: str, name: str, kind: str, expected, reply: Reply, *, zone=Non
             return {**view, "dns_status": "multiple_cname_targets", "records": observed}
         return {**view, "status": "matched" if any(value == expected for value, _ in values) else "different",
                 "records": observed}
-    if kind != "CNAME" and any(record.kind == "CNAME" and record.owner == name for record in reply.answers):
+    if kind != "CNAME" and owner_alias:
         return {**view, "status": "absent", "dns_status": "cname"}
     # A referral or incomplete empty reply is not evidence that the record
     # is absent. Confirm the enclosing SOA, including for negative replies.

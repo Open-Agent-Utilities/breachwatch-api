@@ -64,7 +64,7 @@
     },
     {
       "name": "bw_dns_propagation",
-      "description": "Compare one expected TXT, MX, or CNAME record across sampled authoritative servers, Cloudflare and Google Public DNS.",
+      "description": "Compare one expected TXT, MX, CNAME, A, or AAAA record across sampled authoritative servers, Cloudflare and Google Public DNS.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -84,11 +84,13 @@
             "enum": [
               "TXT",
               "MX",
-              "CNAME"
+              "CNAME",
+              "A",
+              "AAAA"
             ]
           },
           "expected": {
-            "description": "TXT as an unquoted, case-sensitive value, MX as priority and exchange, or CNAME as an immediate target name (case-insensitive, up to 254 characters).",
+            "description": "TXT text, MX priority and exchange, CNAME immediate target (up to 254 characters), A IPv4 literal, or AAAA IPv6 literal.",
             "anyOf": [
               {
                 "type": "string",

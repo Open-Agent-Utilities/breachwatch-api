@@ -14,7 +14,7 @@ curl -X POST https://identity-breach-response.org/mcp -H 'Content-Type: applicat
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-## Verify a TXT, MX, or CNAME change
+## Verify a TXT, MX, CNAME, A, or AAAA change
 
 Call MCP tool `bw_dns_propagation`, or POST the same JSON to
 `/v1/dns/propagation` with a BreachWatch bearer key.
@@ -37,6 +37,12 @@ For hosted DKIM or a service alias, send a CNAME target as text:
 CNAME matches the immediate target at the queried owner, ignoring case and an
 optional trailing dot. The check does not follow the alias chain. A response
 showing DNAME synthesis or multiple distinct CNAME targets is inconclusive.
+
+For an address cutover, use `"type":"A","expected":"192.0.2.10"` for IPv4
+or `"type":"AAAA","expected":"2001:db8::10"` for IPv6. The check compares a
+single address at the exact owner and includes other values from the same
+RRset. IPv6 equivalent spellings match. An address belonging to an alias
+target is outside the queried owner's RRset.
 
 The report includes `observed_utc`, matching states and observed answer TTLs
 for Cloudflare, Google and up to two authoritative nameservers, discovered via

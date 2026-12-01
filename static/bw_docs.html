@@ -63,7 +63,7 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 
 <!-- public-tools-start -->
 <section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
-<p>After publishing a TXT, MX, or CNAME change, call <code>bw_dns_propagation</code> from an agent or send the same JSON to <code>POST /v1/dns/propagation</code> with your BreachWatch key.</p>
+<p>After publishing a TXT, MX, CNAME, A, or AAAA change, call <code>bw_dns_propagation</code> from an agent or send the same JSON to <code>POST /v1/dns/propagation</code> with your BreachWatch key.</p>
 <pre><code>{
   "name": "_dmarc.example.com",
   "type": "TXT",
@@ -83,8 +83,14 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
   "expected": "selector1.example._domainkey.provider.example.org"
 }</code></pre>
 <p>For hosted DKIM or service aliases, send the immediate CNAME target as text. Matching ignores case and a trailing dot. The check stops at the record owner and does not follow the target.</p>
+<pre><code>{
+  "name": "example.com",
+  "type": "AAAA",
+  "expected": "2001:db8::10"
+}</code></pre>
+<p>For a cutover, use <code>A</code> with one IPv4 address or <code>AAAA</code> with one IPv6 address. The result shows same-type addresses and TTLs at the exact owner. Matching accepts equivalent IPv6 spellings.</p>
 <p>Each result records the lookup time and tells you which of the sampled servers saw the expected record. It includes the observed values, answer TTLs, and an unknown status when a DNS reply could not be verified. Retest with the same arguments and keep the JSON to compare results.</p>
-<p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other TXT or MX values of the same type can coexist.</p></section>
+<p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other TXT, MX, A, or AAAA values of the same type can coexist.</p></section>
 <section id="email-routing" tabindex="-1"><h2>Email syntax and routing</h2>
 <p>Call <code>bw_email_routing</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/routing</code>.</p>
 <pre><code>{

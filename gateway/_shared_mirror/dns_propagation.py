@@ -4,6 +4,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import ipaddress
+import logging
+import os
 import re
 import subprocess
 
@@ -11,6 +13,9 @@ from .public_utility import LABEL, domain_name, utc_now
 
 
 RESOLVERS = (("cloudflare", "1.1.1.1"), ("google", "8.8.8.8"))
+DIG = "/usr/bin/dig"
+if not os.access(DIG, os.X_OK):
+    logging.getLogger(__name__).warning("DNS propagation requires an executable %s", DIG)
 DNS_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
 TXT_FRAGMENT = re.compile(r'"((?:[^"\\]|\\.)*)"')
 TXT_ESCAPE = re.compile(rb"\\([0-9]{3}|.)")
@@ -26,7 +31,7 @@ SCHEMA = {
         "expected": {
             "description": "TXT as an unquoted, case-sensitive value, or MX as priority and exchange.",
             "anyOf": [
-                {"type": "string", "maxLength": 512},
+                {"type": "string", "maxLength": 1024},
                 {"type": "object", "required": ["priority", "exchange"], "additionalProperties": False,
                  "properties": {"priority": {"type": "integer", "minimum": 0, "maximum": 65535},
                                 "exchange": {"type": "string", "maxLength": 254}}},
@@ -63,9 +68,9 @@ def request_values(body: dict) -> tuple[str, str, bytes | tuple[int, str]]:
             value = expected.encode("utf-8")
         except UnicodeError:
             raise ValueError("Expected TXT must be valid UTF-8.") from None
-        if len(value) <= 512:
+        if len(value) <= 1024:
             return name, record_type, value
-        raise ValueError("Expected TXT must fit within 512 UTF-8 bytes.")
+        raise ValueError("Expected TXT must fit within 1024 UTF-8 bytes.")
     if record_type == "MX" and isinstance(expected, dict) and set(expected) == {"priority", "exchange"}:
         priority = expected["priority"]
         exchange = expected["exchange"]
@@ -110,7 +115,7 @@ def query(address: str, name: str, kind: str, *, authoritative: bool = False) ->
     if authoritative:
         flags.append("+norecurse")
     try:
-        command = ["/usr/bin/dig", "-r", "@" + address, name, kind, *flags]
+        command = [DIG, "-r", "@" + address, name, kind, *flags]
         process = subprocess.run(command, capture_output=True, timeout=3, check=False)
         if process.returncode:
             return Reply("unavailable")
@@ -145,22 +150,25 @@ def _zone(reply: Reply, name: str) -> str | None:
     return max(candidates, key=len, default=None)
 
 
-def _server_address(server: str) -> str | None:
+def _server_address(server: str) -> tuple[str | None, str | None]:
     # Pin a public IPv4 address returned by the fixed resolver. Never pass an
     # upstream hostname or an unchecked address to a direct query.
     primary = RESOLVERS[0][1]
     result = query(primary, server, "A")
-    if result.status == "noerror":
-        for candidate in result.answers:
-            if candidate.owner != server or candidate.kind != "A":
-                continue
-            try:
-                address = ipaddress.IPv4Address(candidate.data.strip())
-            except ValueError:
-                continue
-            if address.is_global and not (address.is_multicast or address.is_reserved):
-                return str(address)
-    return None
+    if result.status == "nxdomain":
+        return None, "no_public_ipv4"
+    if result.status != "noerror":
+        return None, "address_lookup_failed"
+    for candidate in result.answers:
+        if candidate.owner != server or candidate.kind != "A":
+            continue
+        try:
+            address = ipaddress.IPv4Address(candidate.data.strip())
+        except ValueError:
+            continue
+        if address.is_global and not (address.is_multicast or address.is_reserved):
+            return str(address), None
+    return None, "no_public_ipv4"
 
 
 def _authoritative(executor: ThreadPoolExecutor, name: str, kind: str) -> dict:
@@ -169,11 +177,12 @@ def _authoritative(executor: ThreadPoolExecutor, name: str, kind: str) -> dict:
     if zone is None and name.count(".") > 2:
         parent = name.split(".", 1)[1]
         zone = _zone(query(primary, parent, "SOA"), parent)
+    sample = {"zone": zone, "nameserver_count": None, "unusable_nameservers": [], "views": []}
     if zone is None:
-        return {"zone": None, "nameserver_count": None, "views": []}
+        return sample
     answer = query(primary, zone, "NS")
     if answer.status != "noerror":
-        return {"zone": zone, "nameserver_count": None, "views": []}
+        return sample
     servers = set()
     for record in answer.answers:
         if record.owner == zone and record.kind == "NS":
@@ -182,14 +191,19 @@ def _authoritative(executor: ThreadPoolExecutor, name: str, kind: str) -> dict:
             except ValueError:
                 continue
 
-    def observe(server: str) -> tuple[str, Reply]:
-        address = _server_address(server)
-        reply = query(address, name, kind, authoritative=True) if address else Reply("no_public_ipv4")
-        return server, reply
-
-    # Share the executor with the recursive views, without nesting pool workers.
-    views = list(executor.map(observe, sorted(servers)[:2]))
-    return {"zone": zone, "nameserver_count": len(servers), "views": views}
+    candidates = sorted(servers)[:4]
+    eligible = []
+    for server, (address, reason) in zip(candidates, executor.map(_server_address, candidates)):
+        if address:
+            eligible.append((server, address))
+        else:
+            sample["unusable_nameservers"].append({"source": server, "dns_status": reason})
+    selected = eligible[:2]
+    queries = [(server, executor.submit(query, address, name, kind, authoritative=True))
+               for server, address in selected]
+    sample["views"] = [(server, future.result()) for server, future in queries]
+    sample["nameserver_count"] = len(servers)
+    return sample
 
 
 def observe(name: str, kind: str) -> dict:
@@ -223,7 +237,9 @@ def _mx(data: str) -> tuple[int, str]:
     number = int(priority)
     if not 0 <= number <= 65535:
         raise ValueError("Invalid MX priority")
-    return number, exchange if exchange == "." else owner_name(exchange, service_labels=False)
+    # Observed exchanges can contain unusual labels. Preserve them in the
+    # report without invalidating otherwise matching records in the RRset.
+    return number, exchange.lower().removesuffix(".") + "."
 
 
 def _value(value: bytes | tuple[int, str]) -> str | dict:
@@ -279,5 +295,6 @@ def report(name: str, kind: str, expected, sample: dict) -> dict:
     resolvers = [_view(resolver, name, kind, expected, reply) for resolver, reply in sample["resolvers"]]
     return {"name": name, "type": kind, "expected": _value(expected), "observed_utc": sample["observed_utc"],
             "status": _status(auth_views, resolvers),
-            "authoritative": {"zone": zone, "nameserver_count": authority["nameserver_count"], "views": auth_views},
+            "authoritative": {"zone": zone, "nameserver_count": authority["nameserver_count"],
+                              "unusable_nameservers": authority["unusable_nameservers"], "views": auth_views},
             "resolvers": resolvers}

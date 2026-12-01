@@ -64,8 +64,19 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <!-- public-tools-start -->
 <section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
 <p>After publishing a TXT or MX change, call <code>bw_dns_propagation</code> from an agent or send the same JSON to <code>POST /v1/dns/propagation</code> with your BreachWatch key.</p>
-<pre><code>{"name":"_dmarc.example.com","type":"TXT","expected":"v=DMARC1; p=reject"}</code></pre>
-<pre><code>{"name":"example.com","type":"MX","expected":{"priority":10,"exchange":"mail.example.com"}}</code></pre>
+<pre><code>{
+  "name": "_dmarc.example.com",
+  "type": "TXT",
+  "expected": "v=DMARC1; p=reject"
+}</code></pre>
+<pre><code>{
+  "name": "example.com",
+  "type": "MX",
+  "expected": {
+    "priority": 10,
+    "exchange": "mail.example.com"
+  }
+}</code></pre>
 <p>Each result records the lookup time and tells you which of the sampled servers saw the expected record. It includes the observed values, answer TTLs, and an unknown status when a DNS reply could not be verified. Retest with the same arguments and keep the JSON to compare results.</p>
 <p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other records of the same type can coexist.</p></section>
 <section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again. After changing a record, use the <a href="#dns-propagation">DNS propagation check</a>.</p></section>

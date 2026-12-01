@@ -686,7 +686,7 @@ async def email_auth_check(request: Request, authpair: tuple = Depends(auth_dep)
               "application/json": {"schema": DNS_PROPAGATION_SCHEMA}}}})
 async def dns_propagation(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
-    body = await json_object(request, max_bytes=6144)
+    body = await json_object(request, max_bytes=8192)
     try:
         name, kind, expected = dns_request_values(body)
     except ValueError as error:

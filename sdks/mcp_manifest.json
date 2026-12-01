@@ -91,7 +91,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 512
+                "maxLength": 1024
               },
               {
                 "type": "object",

@@ -25,13 +25,14 @@ Call MCP tool `bw_dns_propagation`, or POST the same JSON to
 
 For MX use `"type":"MX","expected":{"priority":10,"exchange":"mail.example.com"}`.
 Use priority 0 and exchange `.` for a null MX. TXT matches the exact UTF-8 bytes
-(up to 512), joining DNS character strings. MX matches both fields. The check
+(up to 1024), joining DNS character strings. MX matches both fields. The check
 tests for presence of one value at the exact name, even if other values coexist.
 
 The report includes `observed_utc`, matching states and observed answer TTLs
 for Cloudflare, Google and up to two authoritative nameservers, discovered via
-Cloudflare and queried directly over IPv4. `matched_all_sampled` covers the
-listed views only. `resolver_disagreement` means the sampled authorities saw the
+Cloudflare and queried directly over IPv4. The report lists any unusable
+addresses among the first four nameservers considered. `matched_all_sampled`
+covers the observed views only. `resolver_disagreement` means the sampled authorities saw the
 value but at least one recursive resolver did not. The other summary states are
 `authoritative_disagreement`, `not_seen_at_authority`, and `inconclusive`.
 Repeat the request to retest and keep the JSON as a record. Resolver caches can

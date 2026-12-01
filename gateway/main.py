@@ -646,18 +646,19 @@ _sse.path.insert(0, "/home/hermes/apps/_shared")
 from _shared_mirror.mail_checks import MAIL_PAGE, mail_observation, selector_value
 from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
 
-_mail_observations = Observations(parallel=3)
+_mail_observations = Observations(parallel=2)
+_mail_agent_observations = Observations(parallel=3)
 
 
-async def _email_auth_report(domain, body):
+async def _email_auth_report(domain, body, *, observations=_mail_observations):
     selector = selector_value(body.get("selector"), domain)
     refresh = body.get("refresh", False)
     if type(refresh) is not bool:
         raise ValueError("The refresh field must be true or false.")
     key = ("mail", domain, selector)
     if refresh:
-        _mail_observations.items.pop(key, None)
-    return await _mail_observations.get(
+        observations.items.pop(key, None)
+    return await observations.get(
         key, lambda: mail_observation(domain, selector, lambda name, kind: doh_query(name, kind, timeout=3)), ttl=90,
         cache_if=lambda report: all(check["status"] != "unknown" for check in report["checks"].values()),
     )
@@ -667,12 +668,13 @@ async def _email_auth_report(domain, body):
 async def email_auth_check(request: Request, authpair: tuple = Depends(auth_dep)):
     from _shared_mirror.public_utility import json_object
     row, _ = authpair
-    request.state.bw_key = row
     body = await json_object(request)
     try:
-        return ok(await _email_auth_report(domain_name(body.get("domain")), body))
+        result = await _email_auth_report(domain_name(body.get("domain")), body, observations=_mail_agent_observations)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    request.state.bw_key = row
+    return ok(result)
 
 
 _public_paths = mount_public_utilities(

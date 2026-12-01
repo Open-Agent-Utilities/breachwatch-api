@@ -94,10 +94,13 @@ def dmarc(domain, query):
         answers = query(name, "TXT")
         if answers is None:
             return evidence(name, "unknown", [], "The resolver could not complete the DMARC policy lookup.", queried_names=queried)
-        records = [item for item in answers if re.match(r"^v\s*=\s*DMARC1\s*(?:;|$)", item.strip())]
+        records = [item for item in answers if re.match(r"^v\s*=\s*DMARC1\s*(?:;|$)", item.strip(), re.I)]
         if not records:
             continue
         policy = tags(records[0])
+        for tag in ("p", "sp", "np", "psd"):
+            if tag in policy:
+                policy[tag] = policy[tag].lower()
         if len(records) != 1 or policy.get("p") not in POLICIES:
             if target == domain:
                 return evidence(name, "invalid", records, "The queried name returned duplicate or malformed DMARC policy records.", queried_names=queried)
@@ -105,6 +108,10 @@ def dmarc(domain, query):
         if target == domain:
             return evidence(name, "present", records, "A direct DMARC policy is published: " + policy["p"] + ".",
                             policy=policy["p"], scope="direct", queried_names=queried)
+        if policy.get("psd") == "y" and candidate:
+            organizational = ".".join(domain.split(".")[-(target.count(".") + 2):])
+            if candidate[0] == "_dmarc." + organizational:
+                break
         candidate = (name, records, policy)
         if policy.get("psd") in ("y", "n"):
             break

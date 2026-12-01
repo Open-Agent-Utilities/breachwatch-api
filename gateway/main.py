@@ -594,14 +594,14 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
+from _shared_mirror import dns_cutover, mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
 from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
 from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.11.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.12.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, pilot DNS cutover verification, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
 
 from _shared_mirror import nextjs_advisory
 
@@ -613,6 +613,8 @@ _MCP_TOOL_TABLE = [
     {'name': 'bw_email_auth', 'description': 'Inspect published DMARC, SPF, MX and optional DKIM records.', 'method': 'POST', 'path': '/v1/email/auth-check', 'schema': {'type': 'object', 'required': ['domain'], 'properties': {'domain': {'type': 'string'}, 'selector': {'type': 'string'}, 'refresh': {'type': 'boolean', 'default': False}}}, 'body': True},
     {"name": "bw_dns_propagation", "description": DNS_PROPAGATION_DESCRIPTION,
      "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
+    {"name": "bw_cutover_verify", "description": dns_cutover.DESCRIPTION,
+     "method": "POST", "path": "/v1/dns/cutover", "schema": dns_cutover.SCHEMA, "body": True},
     {"name": "bw_email_routing", "description": mail_routing.DESCRIPTION,
      "method": "POST", "path": "/v1/email/routing", "schema": mail_routing.SCHEMA, "body": True},
     {"name": "bw_mta_sts_discovery", "description": mta_sts.DESCRIPTION,
@@ -670,6 +672,8 @@ from _shared_mirror.public_utility import Observations, PublicBudget, domain_nam
 _mail_observations = Observations(parallel=2)
 _mail_agent_observations = Observations(parallel=3)
 _dns_observations = Observations(parallel=3)
+_cutover_observations = Observations(parallel=2)
+_cutover_authorization = Path(DB_PATH).parent / "cutover-pilot" / "authorization.json"
 _mail_routing_observations = Observations(parallel=3)
 _mta_sts_observations = Observations(parallel=3)
 _mta_sts_policy_mx_observations = Observations(parallel=3)
@@ -718,6 +722,29 @@ async def dns_propagation(request: Request, authpair: tuple = Depends(auth_dep))
     )
     request.state.bw_key = row
     return ok(dns_report(name, kind, expected, sample))
+
+
+@app.post("/v1/dns/cutover", description=dns_cutover.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": dns_cutover.SCHEMA}}}})
+async def dns_cutover_verify(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        body = await json_object(request, max_bytes=dns_cutover.MAX_BODY_BYTES)
+        zone = dns_cutover.zone_value(body)
+        if not dns_cutover.pilot_allows(_cutover_authorization, row["key_hash"], zone):
+            raise HTTPException(403, detail="This key and zone are not authorized for the DNS cutover pilot.")
+        plan, previous = dns_cutover.request_values(zone, body)
+    except RecursionError:
+        raise HTTPException(400, detail="The DNS cutover request is too deeply nested.") from None
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    sample = await _cutover_observations.get(
+        (zone, plan), lambda: asyncio.to_thread(dns_cutover.observe, zone, plan), cache_if=lambda _: False,
+    )
+    result = dns_cutover.with_comparison(sample, previous)
+    request.state.bw_key = row
+    return ok(result)
 
 
 @app.post("/v1/email/routing", description=mail_routing.DESCRIPTION,

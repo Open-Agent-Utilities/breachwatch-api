@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, pilot DNS cutover verification, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -116,6 +116,176 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bw_cutover_verify",
+      "description": "Verify three to five DNS expectations on one authorized pilot zone and optionally compare a previous receipt.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "zone",
+          "rules"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "zone": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Authorized pilot DNS zone."
+          },
+          "rules": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "type",
+                "expected"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 254,
+                  "description": "Exact DNS owner, including labels such as _dmarc."
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "TXT",
+                    "MX",
+                    "CNAME",
+                    "A",
+                    "AAAA"
+                  ]
+                },
+                "expected": {
+                  "description": "One expected record value, or null for expected absence.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "priority",
+                        "exchange"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "priority": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "exchange": {
+                          "type": "string",
+                          "maxLength": 254
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "previous_receipt": {
+            "type": "object",
+            "description": "Previous response data for the same zone and plan. Treated as unverified.",
+            "required": [
+              "receipt_version",
+              "zone",
+              "plan",
+              "rules",
+              "observed_utc"
+            ],
+            "properties": {
+              "receipt_version": {
+                "const": 1
+              },
+              "zone": {
+                "type": "string"
+              },
+              "plan": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "type",
+                    "expected"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 254,
+                      "description": "Exact DNS owner, including labels such as _dmarc."
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "TXT",
+                        "MX",
+                        "CNAME",
+                        "A",
+                        "AAAA"
+                      ]
+                    },
+                    "expected": {
+                      "description": "One expected record value, or null for expected absence.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 1024
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "priority",
+                            "exchange"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "priority": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 65535
+                            },
+                            "exchange": {
+                              "type": "string",
+                              "maxLength": 254
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "observed_utc": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       }

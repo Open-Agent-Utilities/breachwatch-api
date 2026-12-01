@@ -99,6 +99,25 @@ Discovery samples Cloudflare Public DNS and covers the DNS pointer only.
 HTTPS policy validity, MX coverage and enforcement require separate checks.
 See [RFC 8461 §3.1](https://www.rfc-editor.org/rfc/rfc8461.html#section-3.1).
 
+## Check MTA-STS policy text and MX coverage
+
+Call MCP tool `bw_mta_sts_policy_check` or send the same JSON with your bearer
+key to `POST /v1/email/mta-sts/policy-check`.
+
+```json
+{"domain":"example.com","policy":"version: STSv1\nmode: none\nmax_age: 0"}
+```
+
+Send the proposed or captured text, up to 65536 UTF-8 bytes. The receipt
+includes its SHA-256, policy mode, maximum age in seconds, and configured
+MX patterns when the text is valid. For `testing` and `enforce` mode it
+compares each explicit MX observed via Cloudflare Public DNS, showing the
+matching pattern where found. A wildcard covers exactly one leftmost label.
+It distinguishes all, some or none matched, confirmed absence, null MX and
+unknown DNS. Invalid policies and `mode: none` skip the lookup.
+The scope is supplied text and explicit MX names. Live HTTPS serving, implicit
+mail routing, STARTTLS and mail server certificates require separate checks.
+
 ## Discover SMTP TLS reporting destinations
 
 Call MCP tool `bw_tls_reporting_discovery` or send the same JSON with your

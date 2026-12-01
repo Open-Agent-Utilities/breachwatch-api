@@ -1,13 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "org.identity-breach-response/breachwatch",
-  "description": "Breach news, email auth, MTA-STS, TLS reporting and passive domain exposure checks.",
+  "description": "Mail auth, mail transport receipts, owner-verified DNS cutovers, and breach-news search.",
   "title": "BreachWatch",
   "repository": {
     "url": "https://github.com/Open-Agent-Utilities/breachwatch-api",
     "source": "github"
   },
-  "version": "1.12.0",
+  "version": "1.13.0",
   "websiteUrl": "https://identity-breach-response.org",
   "remotes": [
     {

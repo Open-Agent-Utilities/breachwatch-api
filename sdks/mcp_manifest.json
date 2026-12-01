@@ -1,6 +1,6 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, pilot DNS cutover verification, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
+  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
@@ -122,19 +122,18 @@
     },
     {
       "name": "bw_cutover_verify",
-      "description": "Verify three to five DNS expectations on one authorized pilot zone and optionally compare a previous receipt.",
+      "description": "Request a DNS zone proof or verify three to five cutover expectations on a proven zone.",
       "inputSchema": {
         "type": "object",
         "required": [
-          "zone",
-          "rules"
+          "zone"
         ],
         "additionalProperties": false,
         "properties": {
           "zone": {
             "type": "string",
             "maxLength": 254,
-            "description": "Authorized pilot DNS zone."
+            "description": "Exact public DNS zone. Send only zone to get a TXT challenge."
           },
           "rules": {
             "type": "array",
@@ -196,7 +195,8 @@
                   ]
                 }
               }
-            }
+            },
+            "description": "Send the plan after publishing the TXT challenge."
           },
           "previous_receipt": {
             "type": "object",
@@ -312,10 +312,15 @@
       "description": "Discover a domain's MTA-STS DNS pointer and policy ID. Covers DNS only.",
       "inputSchema": {
         "type": "object",
-        "required": ["domain"],
+        "required": [
+          "domain"
+        ],
         "additionalProperties": false,
         "properties": {
-          "domain": {"type": "string", "maxLength": 254}
+          "domain": {
+            "type": "string",
+            "maxLength": 254
+          }
         }
       }
     },
@@ -324,10 +329,16 @@
       "description": "Validate supplied MTA-STS policy text and compare its patterns with the domain's published MX records.",
       "inputSchema": {
         "type": "object",
-        "required": ["domain", "policy"],
+        "required": [
+          "domain",
+          "policy"
+        ],
         "additionalProperties": false,
         "properties": {
-          "domain": {"type": "string", "maxLength": 254},
+          "domain": {
+            "type": "string",
+            "maxLength": 254
+          },
           "policy": {
             "type": "string",
             "minLength": 1,
@@ -342,10 +353,15 @@
       "description": "Compare a served MTA-STS HTTPS policy with a reviewed SHA-256 after DNS ownership verification.",
       "inputSchema": {
         "type": "object",
-        "required": ["domain"],
+        "required": [
+          "domain"
+        ],
         "additionalProperties": false,
         "properties": {
-          "domain": {"type": "string", "maxLength": 254},
+          "domain": {
+            "type": "string",
+            "maxLength": 254
+          },
           "expected_policy_sha256": {
             "type": "string",
             "pattern": "^[a-fA-F0-9]{64}$",
@@ -361,10 +377,15 @@
       "description": "Discover a domain's SMTP TLS reporting destinations from public DNS.",
       "inputSchema": {
         "type": "object",
-        "required": ["domain"],
+        "required": [
+          "domain"
+        ],
         "additionalProperties": false,
         "properties": {
-          "domain": {"type": "string", "maxLength": 254}
+          "domain": {
+            "type": "string",
+            "maxLength": 254
+          }
         }
       }
     },
@@ -373,10 +394,15 @@
       "description": "Read MTA-STS and TLS reporting DNS together, with optional supplied-policy MX coverage and owner-verified serving proof.",
       "inputSchema": {
         "type": "object",
-        "required": ["domain"],
+        "required": [
+          "domain"
+        ],
         "additionalProperties": false,
         "properties": {
-          "domain": {"type": "string", "maxLength": 254},
+          "domain": {
+            "type": "string",
+            "maxLength": 254
+          },
           "policy": {
             "type": "string",
             "minLength": 1,

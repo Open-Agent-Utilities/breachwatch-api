@@ -76,6 +76,18 @@ value but at least one recursive resolver did not. The other summary states are
 Repeat the request to retest and keep the JSON as a record. Resolver caches can
 persist. The VPS runtime uses the system `/usr/bin/dig` (BIND utilities).
 
+## Verify a DNS cutover
+
+Call `bw_cutover_verify` or `POST /v1/dns/cutover` with your BreachWatch key.
+Send only `zone` to get an expiring TXT challenge. Add it at the exact DNS
+zone apex and use the same key to submit three to five expectations. Save the
+receipt and submit it as `previous_receipt` with the same plan to compare
+the sampled results. [Cutover workflow](https://identity-breach-response.org/docs#dns-cutover)
+
+The gateway reads its persistent 32-byte cutover signing key from
+`cutover-proof.key` alongside the database. Provision it with owner-only
+permissions. Rotating it invalidates issued TXT challenges.
+
 ## Check email syntax and routing
 
 Call MCP tool `bw_email_routing` or send the same JSON with your bearer key

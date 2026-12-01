@@ -138,7 +138,7 @@ class ServingProofTests(unittest.TestCase):
                                ({**base, "Status": 3}, ()),
                                ({**base, "Status": 2}, None),
                                ({**base, "Question": [{"name": "wrong.example", "type": 16}], "Answer": [txt]}, None)):
-            with patch.object(serving.subprocess, "run", return_value=SimpleNamespace(
+            with patch.object(serving.dns_ownership.subprocess, "run", return_value=SimpleNamespace(
                 returncode=0, stdout=json.dumps(data).encode()
             )) as lookup:
                 self.assertEqual(serving._proof_values(OWNER), expected)

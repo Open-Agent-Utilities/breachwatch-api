@@ -4,15 +4,12 @@ import hashlib
 import hmac
 from http.client import HTTPException, HTTPResponse
 import ipaddress
-import json
 import re
 import socket
 import ssl
-import subprocess
 from threading import Event, Timer
-from urllib.parse import urlencode
 
-from . import dns_propagation as dns, mail_policy_dns, mail_routing, mta_sts_policy
+from . import dns_ownership, dns_propagation as dns, mail_policy_dns, mail_routing, mta_sts_policy
 from .public_utility import utc_now
 
 
@@ -68,45 +65,7 @@ def _challenge(domain, owner, key_hash, today):
 
 
 def _proof_values(owner):
-    # Mirror EdgeScope's encrypted ownership lookup. The resolver is pinned,
-    # and only TXT data at the exact proof owner is eligible.
-    query = urlencode({"name": owner, "type": "TXT"})
-    command = ["/usr/bin/curl", "-q", "--noproxy", "*", "--proto", "=https",
-               "--resolve", "cloudflare-dns.com:443:1.1.1.1", "--connect-timeout", "2",
-               "--max-time", "4", "--max-filesize", str(LIMIT), "--fail", "--silent",
-               "--header", "Accept: application/dns-json", "https://cloudflare-dns.com/dns-query?" + query]
-    try:
-        result = subprocess.run(command, capture_output=True, timeout=5, check=False)
-        if result.returncode or len(result.stdout) > LIMIT:
-            return None
-        data = json.loads(result.stdout)
-        if not isinstance(data, dict) or data.get("TC") is True or type(data.get("Status")) is not int:
-            return None
-        question = data.get("Question")
-        if (not isinstance(question, list) or len(question) != 1 or not isinstance(question[0], dict)
-                or not isinstance(question[0].get("name"), str)
-                or question[0]["name"].lower().removesuffix(".") + "." != owner or question[0].get("type") != 16):
-            return None
-        if data["Status"] == 3:
-            return ()
-        answers = data.get("Answer", [])
-        if data["Status"] != 0 or not isinstance(answers, list):
-            return None
-        values = []
-        for answer in answers:
-            if not isinstance(answer, dict) or not isinstance(answer.get("name"), str):
-                return None
-            if answer["name"].lower().removesuffix(".") + "." != owner:
-                continue
-            if answer.get("type") == 5:
-                return ()  # a delegated TXT cannot authorize the original owner
-            if answer.get("type") == 16:
-                if not isinstance(answer.get("data"), str):
-                    return None
-                values.append(dns._txt(answer["data"]))
-        return tuple(values)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
+    return dns_ownership.txt_values(owner)
 
 
 def _authorize(domain, owner, key_hash):

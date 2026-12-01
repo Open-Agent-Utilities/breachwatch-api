@@ -601,7 +601,7 @@ from _shared_mirror.dns_propagation import observe as observe_dns, report as dns
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.12.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, pilot DNS cutover verification, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.13.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
 
 from _shared_mirror import nextjs_advisory
 
@@ -673,7 +673,9 @@ _mail_observations = Observations(parallel=2)
 _mail_agent_observations = Observations(parallel=3)
 _dns_observations = Observations(parallel=3)
 _cutover_observations = Observations(parallel=2)
+_cutover_proofs = Observations(parallel=2)
 _cutover_authorization = Path(DB_PATH).parent / "cutover-pilot" / "authorization.json"
+_cutover_signer = Path(DB_PATH).parent / "cutover-proof.key"
 _mail_routing_observations = Observations(parallel=3)
 _mta_sts_observations = Observations(parallel=3)
 _mta_sts_policy_mx_observations = Observations(parallel=3)
@@ -732,19 +734,33 @@ async def dns_cutover_verify(request: Request, authpair: tuple = Depends(auth_de
     try:
         body = await json_object(request, max_bytes=dns_cutover.MAX_BODY_BYTES)
         zone = dns_cutover.zone_value(body)
-        if not dns_cutover.pilot_allows(_cutover_authorization, row["key_hash"], zone):
-            raise HTTPException(403, detail="This key and zone are not authorized for the DNS cutover pilot.")
-        plan, previous = dns_cutover.request_values(zone, body)
+        plan, previous = dns_cutover.request_values(zone, body) if "rules" in body else (None, None)
     except RecursionError:
         raise HTTPException(400, detail="The DNS cutover request is too deeply nested.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    if dns_cutover.pilot_allows(_cutover_authorization, key_hash, zone):
+        authorization = {"status": "verified", "method": "operator_pilot"}
+    else:
+        secret = dns_cutover.signing_key(_cutover_signer)
+        if secret is None:
+            raise HTTPException(503, detail="DNS cutover proof is temporarily unavailable.")
+        if plan is None:
+            return ok({"zone": zone, "authorization": dns_cutover.challenge(secret, key_hash, zone)})
+        authorization = await _cutover_proofs.get(
+            (zone, key_hash), lambda: asyncio.to_thread(dns_cutover.authorize, secret, key_hash, zone),
+            cache_if=lambda _: False,
+        )
+        request.state.bw_key = row
+    if plan is None or authorization["status"] != "verified":
+        return ok({"zone": zone, "authorization": authorization})
     sample = await _cutover_observations.get(
         (zone, plan), lambda: asyncio.to_thread(dns_cutover.observe, zone, plan), cache_if=lambda _: False,
     )
     result = dns_cutover.with_comparison(sample, previous)
     request.state.bw_key = row
-    return ok(result)
+    return ok({**result, "authorization": authorization})
 
 
 @app.post("/v1/email/routing", description=mail_routing.DESCRIPTION,

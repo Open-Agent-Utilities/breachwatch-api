@@ -91,8 +91,10 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
 <p>For a cutover, use <code>A</code> with one IPv4 address or <code>AAAA</code> with one IPv6 address. The result shows same-type addresses and TTLs at the exact owner. Matching accepts equivalent IPv6 spellings.</p>
 <p>Each result records the lookup time and tells you which of the sampled servers saw the expected record. It includes the observed values, answer TTLs, and an unknown status when a DNS reply could not be verified. Retest with the same arguments and keep the JSON to compare results.</p>
 <p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other TXT, MX, A, or AAAA values of the same type can coexist.</p></section>
-<section id="dns-cutover" tabindex="-1"><h2>DNS cutover verification pilot</h2>
-<p>Call <code>bw_cutover_verify</code> or <code>POST /v1/dns/cutover</code> with the authorized pilot bearer key. Send one zone and three to five unique expectations. Use <code>null</code> to expect an absent record. This example uses a sample zone:</p>
+<section id="dns-cutover" tabindex="-1"><h2>DNS cutover verification</h2>
+<p>Call <code>bw_cutover_verify</code> or <code>POST /v1/dns/cutover</code> with your BreachWatch key. To get a TXT challenge, send only the exact zone:</p>
+<pre>{"zone":"example.com"}</pre>
+<p>Add the returned <code>authorization.challenge</code> as an additional TXT record at the zone apex (often shown as <code>@</code>). Leave existing TXT records in place. The challenge is valid for 24 hours and applies to this key and zone. Use the same key to send three to five unique expectations. Use <code>null</code> to expect an absent record:</p>
 <pre>{
   "zone": "example.com",
   "rules": [
@@ -101,7 +103,8 @@ Everything derives from public reporting and passive outside-in scans of DNS/TLS
     {"name": "_retired.example.com", "type": "TXT", "expected": null}
   ]
 }</pre>
-<p>Each result separates sampled authoritative servers from Cloudflare and Google Public DNS. Compare observed records, TTLs and unknown results. A lagging resolver flag describes a disagreement with sampled authority. A successful batch uses one quota unit.</p>
+<p>Check <code>authorization.status</code>. A <code>verified</code> response to a plan contains a receipt. A <code>required</code> response returns a TXT challenge. <code>not_zone_apex</code> means the exact zone SOA could not be found. <code>unknown</code> means the proof lookup was inconclusive. The proof is checked on every plan request. If you remove the TXT record, access ends when the resolver stops serving its cached copy.</p>
+<p>Each receipt separates sampled authoritative servers from Cloudflare and Google Public DNS. Compare observed records, TTLs and unknown results. A lagging resolver flag describes a disagreement with sampled authority. A plan that reads DNS uses one quota unit. Requesting the challenge alone uses no quota.</p>
 <p>Save the response's <code>data</code> object and send it as <code>previous_receipt</code> with the same plan to compare the DNS evidence. The comparison labels that baseline as caller-supplied and unverified. Remaining TTL and observation time are excluded from record-change decisions.</p></section>
 <section id="email-routing" tabindex="-1"><h2>Email syntax and routing</h2>
 <p>Call <code>bw_email_routing</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/routing</code>.</p>

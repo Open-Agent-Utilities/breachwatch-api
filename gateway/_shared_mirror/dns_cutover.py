@@ -1,17 +1,20 @@
-"""One-zone DNS cutover receipts for a configured pilot caller."""
+"""One-zone DNS cutover receipts after proof of zone control."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import datetime
+from datetime import datetime, timezone
+import hmac
 import json
 import re
 from secrets import compare_digest
 from time import monotonic
 
-from . import dns_propagation as dns
+from . import dns_ownership, dns_propagation as dns
 from .public_utility import utc_now
 
-DESCRIPTION = "Verify three to five DNS expectations on one authorized pilot zone and optionally compare a previous receipt."
+DESCRIPTION = "Request a DNS zone proof or verify three to five cutover expectations on a proven zone."
+PROOF_TTL = 24 * 60 * 60
+PROOF_VALUE = re.compile(rb"bw-cutover-v1=([0-9]{1,10})\.[0-9a-f]{64}")
 MAX_BODY_BYTES = 192 * 1024
 MAX_VIEW_BYTES = 1800
 MAX_RECORDS = 12
@@ -27,10 +30,11 @@ RULE_SCHEMA = {
     },
 }
 SCHEMA = {
-    "type": "object", "required": ["zone", "rules"], "additionalProperties": False,
+    "type": "object", "required": ["zone"], "additionalProperties": False,
     "properties": {
-        "zone": {"type": "string", "maxLength": 254, "description": "Authorized pilot DNS zone."},
-        "rules": {"type": "array", "minItems": 3, "maxItems": 5, "items": RULE_SCHEMA},
+        "zone": {"type": "string", "maxLength": 254, "description": "Exact public DNS zone. Send only zone to get a TXT challenge."},
+        "rules": {"type": "array", "minItems": 3, "maxItems": 5, "items": RULE_SCHEMA,
+                  "description": "Send the plan after publishing the TXT challenge."},
         "previous_receipt": {
             "type": "object", "description": "Previous response data for the same zone and plan. Treated as unverified.",
             "required": ["receipt_version", "zone", "plan", "rules", "observed_utc"],
@@ -64,9 +68,66 @@ def pilot_allows(config, key_hash: str, zone: str) -> bool:
 
 
 def zone_value(body: dict) -> str:
-    if not {"zone", "rules"} <= set(body) <= {"zone", "rules", "previous_receipt"}:
-        raise ValueError("Send zone and rules, with optional previous_receipt.")
-    return dns.owner_name(body["zone"], service_labels=False)
+    if ("zone" not in body or set(body) - SCHEMA["properties"].keys()
+            or ("previous_receipt" in body and "rules" not in body)):
+        raise ValueError("Send zone alone for a challenge, or zone and rules with optional previous_receipt.")
+    return dns.owner_name(dns._dns_idna_name(body["zone"]), service_labels=False)
+
+
+def signing_key(path):
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(33)
+    except OSError:
+        return None
+    return data if len(data) == 32 else None
+
+
+def _now():
+    return int(datetime.now(timezone.utc).timestamp())
+
+
+def _expiry_utc(expiry):
+    return datetime.fromtimestamp(expiry, timezone.utc).isoformat()
+
+
+def _token(secret, key_hash, zone, expiry):
+    message = f"breachwatch-dns-cutover-v1\0{zone}\0{key_hash}\0{expiry}".encode("ascii")
+    return f"bw-cutover-v1={expiry}." + hmac.digest(secret, message, "sha256").hex()
+
+
+def challenge(secret, key_hash, zone):
+    expiry = _now() + PROOF_TTL
+    return {"status": "required", "challenge": {"record": zone, "type": "TXT",
+            "value": _token(secret, key_hash, zone, expiry), "expires_utc": _expiry_utc(expiry)}}
+
+
+def authorize(secret, key_hash, zone):
+    # Apex TXT plus an exact SOA prevents a delegated proof label from authorizing its parent.
+    unknown = {"status": "unknown", "reason": "ownership_dns_unavailable"}
+    soa = dns_ownership.exact_values(zone, "SOA")
+    if soa is None:
+        return unknown
+    if not soa:
+        return {"status": "not_zone_apex"}
+    fields = soa[0].split()
+    if len(soa) != 1 or len(fields) != 7 or not all(
+        re.fullmatch(r"[0-9]{1,10}", field) and int(field) < 2**32 for field in fields[2:]
+    ):
+        return unknown
+    values = dns_ownership.txt_values(zone)
+    if values is None:
+        return unknown
+    now = _now()
+    for value in values:
+        match = PROOF_VALUE.fullmatch(value)
+        if match:
+            expiry = int(match[1])
+            if now < expiry <= now + PROOF_TTL and compare_digest(
+                value, _token(secret, key_hash, zone, expiry).encode("ascii"),
+            ):
+                return {"status": "verified", "method": "dns_txt", "expires_utc": _expiry_utc(expiry)}
+    return challenge(secret, key_hash, zone)
 
 
 def _rules(zone: str, rules: object) -> tuple:
@@ -86,7 +147,7 @@ def _rules(zone: str, rules: object) -> tuple:
             parsed = dns.request_values(rule)
         name, kind, expected = parsed
         if not dns._encloses(zone, name) or (name, kind) in plan:
-            raise ValueError("Rules must be unique and within the pilot zone.")
+            raise ValueError("Rules must be unique and within the zone.")
         plan[name, kind] = expected
     return tuple((name, kind, expected) for (name, kind), expected in sorted(plan.items()))
 

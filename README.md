@@ -14,6 +14,28 @@ curl -X POST https://identity-breach-response.org/mcp -H 'Content-Type: applicat
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
+## Install an MCP client connection
+
+Request a free product key using the Quick start command above. Set the environment variable `BREACHWATCH_MCP_API_KEY` to the returned `data.api_key` value.
+
+For Claude Code, merge this entry into your project's `.mcp.json` and launch the client from that environment.
+
+```json
+{
+  "mcpServers": {
+    "breachwatch": {
+      "type": "http",
+      "url": "https://identity-breach-response.org/mcp",
+      "headers": {
+        "Authorization": "Bearer ${BREACHWATCH_MCP_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Other MCP clients can use the same URL with Streamable HTTP and the `Authorization: Bearer YOUR_API_KEY` header. Supply the key through your client's secret input when available. `initialize` and `tools/list` are public. Tool calls require a product key.
+
 ## Verify a TXT, MX, CNAME, A, or AAAA change
 
 Call MCP tool `bw_dns_propagation`, or POST the same JSON to

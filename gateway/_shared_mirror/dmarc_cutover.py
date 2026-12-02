@@ -230,6 +230,11 @@ def _changes(before, after):
 
 
 def compare(zone, cutover, documents, authorization):
+    result, _ = compare_with_receivers(zone, cutover, documents, authorization)
+    return result
+
+
+def compare_with_receivers(zone, cutover, documents, authorization):
     observed = utc_now()
     result = {
         "receipt_version": 1, "zone": zone, "cutover_utc": _iso(cutover), "observed_utc": observed,
@@ -243,7 +248,7 @@ def compare(zone, cutover, documents, authorization):
         else:
             result["status"] = "authorization_required"
             result["reasons"] = ["zone_not_verified"]
-        return result
+        return result, frozenset()
 
     parsed = {}
     for side, xml in zip(("before", "after"), documents):
@@ -269,4 +274,4 @@ def compare(zone, cutover, documents, authorization):
         if not result["reasons"]:
             result["status"] = "comparable"
             result["changes"] = _changes(before, after)
-    return result
+    return result, frozenset(report.receiver for report in parsed.values())

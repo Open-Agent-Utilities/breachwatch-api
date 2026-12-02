@@ -601,11 +601,15 @@ from _shared_mirror.dns_propagation import observe as observe_dns, report as dns
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.14.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.15.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.')
 
 from _shared_mirror import nextjs_advisory
 
+from _shared_mirror import dmarc_matrix
+
 _MCP_TOOL_TABLE = [
+    {"name": "bw_dmarc_cutover_matrix", "description": dmarc_matrix.DESCRIPTION,
+     "method": "POST", "path": "/v1/email/dmarc-cutover-matrix", "schema": dmarc_matrix.SCHEMA, "body": True},
     {"name": 'bw_audit', "description": 'Passive domain exposure audit (SPF/DMARC/TLS)', "method": 'GET', "path": '/v1/exposure/{domain}/audit',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": 'bw_news', "description": 'Breach-news headlines for a keyword', "method": 'GET', "path": '/v1/breaches/search?q={keyword}',
@@ -959,5 +963,25 @@ async def supplied_nextjs_advisory(request: Request, authpair: tuple = Depends(a
         result = await asyncio.to_thread(nextjs_advisory.receipt, body, row["key_hash"])
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    request.state.bw_key = row
+    return ok(result)
+
+
+@app.post("/v1/email/dmarc-cutover-matrix", description=dmarc_matrix.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": dmarc_matrix.SCHEMA}}}})
+async def dmarc_cutover_matrix(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        body = await json_object(request, max_bytes=dmarc_matrix.MAX_BODY_BYTES)
+        zone, cutover, pairs = dmarc_matrix.request_values(body)
+    except RecursionError:
+        raise HTTPException(400, detail="The cutover matrix request is too deeply nested.") from None
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    _dmarc_cutover_budget.spend(key_hash)
+    authorization = await _cutover_zone_authorization(zone, key_hash)
+    result = await asyncio.to_thread(dmarc_matrix.compare, zone, cutover, pairs, authorization)
     request.state.bw_key = row
     return ok(result)

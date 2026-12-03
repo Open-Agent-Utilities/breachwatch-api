@@ -559,6 +559,37 @@
           }
         }
       }
+    },
+    {
+      "name": "bw_cutover_demo",
+      "description": "Try DNS and DMARC cutovers with fixed examples. No DNS changes or uploaded reports are needed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scenario"
+        ],
+        "properties": {
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "dns_match",
+              "dns_mismatch",
+              "dmarc_comparable",
+              "dmarc_inconclusive"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bw_quota_status",
+      "description": "Read this key's monthly limit, remaining calls, and next UTC reset. Free to call even at zero balance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   ],
   "tiers": {

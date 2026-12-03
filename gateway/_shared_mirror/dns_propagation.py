@@ -50,8 +50,13 @@ SCHEMA = {
 def owner_name(value: object, *, service_labels: bool = True) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= 254:
         raise ValueError("Enter a DNS record name such as _dmarc.example.com.")
+    name = value.strip().translate(str.maketrans("。．｡", "...")).removesuffix(".")
+    if idna is None and not name.isascii():
+        raise ValueError("Use an ASCII or punycode DNS name.")
     try:
-        labels = value.strip().removesuffix(".").encode("idna").decode("ascii").lower().split(".")
+        labels = [label.lower() if label.isascii() else
+                  idna.encode(label, uts46=True, std3_rules=True, transitional=False).decode("ascii")
+                  for label in name.split(".")]
     except UnicodeError:
         raise ValueError("Enter a valid DNS record name.") from None
     pattern = DNS_LABEL if service_labels else LABEL
@@ -64,19 +69,6 @@ def owner_name(value: object, *, service_labels: bool = True) -> str:
 
 
 def _dns_idna_name(value: object) -> str:
-    if not isinstance(value, str) or not 1 <= len(value) <= 254:
-        raise ValueError("Enter a DNS name of at most 254 characters.")
-    value = value.strip().translate(str.maketrans("。．｡", "..."))
-    if not value.isascii():
-        if idna is None:
-            raise ValueError("Use an ASCII or punycode DNS name.")
-        try:
-            labels = value.split(".")
-            value = ".".join(label if label.isascii() else
-                             idna.encode(label, uts46=True, std3_rules=True, transitional=False).decode("ascii")
-                             for label in labels)
-        except UnicodeError:
-            raise ValueError("Enter a valid DNS name.") from None
     return owner_name(value)
 
 
@@ -96,8 +88,7 @@ def request_values(body: dict) -> tuple[str, str, bytes | tuple[int, str] | str]
     record_type = body["type"]
     if not isinstance(record_type, str):
         raise ValueError("Send one DNS record type as text.")
-    normalize_name = _dns_idna_name if record_type == "CNAME" or record_type in ADDRESS_TYPES else owner_name
-    name = normalize_name(body["name"])
+    name = owner_name(body["name"])
     expected = body["expected"]
     if record_type == "TXT" and isinstance(expected, str):
         try:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import closing
 from datetime import datetime, timezone
 import hmac
 import json
@@ -96,10 +97,26 @@ def _token(secret, key_hash, zone, expiry):
     return f"bw-cutover-v1={expiry}." + hmac.digest(secret, message, "sha256").hex()
 
 
-def challenge(secret, key_hash, zone):
-    expiry = _now() + PROOF_TTL
+def challenge(secret, key_hash, zone, *, expiry=None):
+    if expiry is None:
+        expiry = _now() + PROOF_TTL
     return {"status": "required", "challenge": {"record": zone, "type": "TXT",
             "value": _token(secret, key_hash, zone, expiry), "expires_utc": _expiry_utc(expiry)}}
+
+
+def pending_challenge(connect, secret, key_hash, zone):
+    """Keep one expiry per current credential and exact zone across retries."""
+    with closing(connect()) as db, db:
+        db.execute("PRAGMA busy_timeout=1000")
+        db.execute("BEGIN IMMEDIATE")
+        now = _now()
+        db.execute("DELETE FROM dns_cutover_pending WHERE expires_at<=?", (now,))
+        expiry = now + PROOF_TTL
+        db.execute("""INSERT INTO dns_cutover_pending(credential_hash,zone,expires_at) VALUES(?,?,?)
+                      ON CONFLICT(credential_hash,zone) DO NOTHING""", (key_hash, zone, expiry))
+        expiry = db.execute("""SELECT expires_at FROM dns_cutover_pending WHERE credential_hash=? AND zone=?""",
+                            (key_hash, zone)).fetchone()[0]
+    return challenge(secret, key_hash, zone, expiry=expiry)
 
 
 def authorize(secret, key_hash, zone):
@@ -127,7 +144,7 @@ def authorize(secret, key_hash, zone):
                 value, _token(secret, key_hash, zone, expiry).encode("ascii"),
             ):
                 return {"status": "verified", "method": "dns_txt", "expires_utc": _expiry_utc(expiry)}
-    return challenge(secret, key_hash, zone)
+    return {"status": "required"}
 
 
 def _rules(zone: str, rules: object) -> tuple:
@@ -367,8 +384,12 @@ def _diff(name, kind, prior, groups):
 
 def observe(zone, plan):
     coverage, samples = _sample(zone, plan)
+    return receipt_from_samples(zone, plan, coverage, samples, observed=utc_now())
+
+
+def receipt_from_samples(zone, plan, coverage, samples, *, observed):
     receipt = {"receipt_version": 1, "zone": zone, "plan": _plan_data(plan),
-               "observed_utc": utc_now(), "authority_sample": coverage, "rules": []}
+               "observed_utc": observed, "authority_sample": coverage, "rules": []}
     for name, kind, expected in plan:
         replies = {(group, source): reply for (owner, rrtype, group, source), reply in samples.items()
                    if (owner, rrtype) == (name, kind)}
@@ -386,6 +407,15 @@ def observe(zone, plan):
                any(view["status"] == "differs" for view in groups["recursive"]["views"]))
         receipt["rules"].append({"name": name, "type": kind, **groups, "lagging_recursive_sample": lag})
     return receipt
+
+
+def observation_completed(receipt):
+    rules = receipt["rules"]
+    return bool(rules) and all(
+        any(view["status"] in {"matches", "differs"}
+            for group in ("authoritative", "recursive") for view in rule[group]["views"])
+        for rule in rules
+    )
 
 
 def with_comparison(receipt, previous):

@@ -26,11 +26,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from http.client import HTTPException as HTTPClientError
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -38,7 +41,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("BW_DB_PATH", str(BASE_DIR / "data" / "breachwatch.db"))
 ADMIN_USER = os.environ.get("BW_ADMIN_USER", "bwadmin")
-ADMIN_PASS = os.environ.get("BW_ADMIN_PASS", "Breachwatch-adm1n-2026")
+ADMIN_PASS = os.environ.get("BW_ADMIN_PASS", "")
 UA = {"User-Agent": "Mozilla/5.0 (compatible; BreachWatchBot/1.0; +https://identity-breach-response.org)"}
 
 # ingest token (stable across restarts)
@@ -67,8 +70,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "P
 
 # ---- branding ----
 import sys as _sb
-_sb.path.insert(0, "/home/hermes/apps/_shared")
+_RUNTIME = Path(__file__).resolve().parents[2] / "_shared"
+if not _RUNTIME.is_dir():
+    _RUNTIME = Path(__file__).resolve().parent / "_runtime"
+_sb.path.insert(0, str(_RUNTIME))
 from branding import mount_brand_routes
+import quota_admission, stripe_checkout
+from gateway_guard import require_admin
 mount_brand_routes(app, 'breachwatch')
 
 # --------------------------------------------------------------------------
@@ -96,15 +104,33 @@ def migrate():
             created_utc TEXT, active INT DEFAULT 1, label TEXT DEFAULT '', email TEXT DEFAULT '');
         CREATE TABLE IF NOT EXISTS usage_month(month TEXT, key_hash TEXT, calls INT DEFAULT 0,
             PRIMARY KEY(month, key_hash));
+        CREATE TABLE IF NOT EXISTS dns_cutover_pending(
+            credential_hash TEXT NOT NULL, zone TEXT NOT NULL, expires_at INTEGER NOT NULL,
+            PRIMARY KEY(credential_hash,zone));
+        CREATE INDEX IF NOT EXISTS dns_cutover_pending_expiry ON dns_cutover_pending(expires_at);
         CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY AUTOINCREMENT, published_utc TEXT,
             source TEXT, title TEXT, link TEXT, entities TEXT DEFAULT '', fetched_utc TEXT);
+        CREATE TABLE IF NOT EXISTS news_sources(
+            source TEXT PRIMARY KEY, attempted_utc TEXT NOT NULL, observed_utc TEXT,
+            status TEXT NOT NULL);
+
         CREATE TABLE IF NOT EXISTS audits(domain TEXT PRIMARY KEY, result_json TEXT, audited_utc TEXT);
         CREATE TABLE IF NOT EXISTS watches(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT,
             keywords_json TEXT, created_utc TEXT, active INT DEFAULT 1);
         CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY AUTOINCREMENT, created_utc TEXT,
             source TEXT, external_id TEXT, tier TEXT, email TEXT, payload_json TEXT DEFAULT '{}');
         """)
+        c.execute("CREATE TABLE IF NOT EXISTS news_data_repairs(name TEXT PRIMARY KEY)")
+        fixed = c.execute("INSERT OR IGNORE INTO news_data_repairs VALUES('legacy-publication-time')")
+        if fixed.rowcount:
+            c.execute("UPDATE news SET published_utc=NULL WHERE published_utc=fetched_utc")
+        quota_admission.initialize(c)
+        stripe_checkout.initialize(c)
 migrate()
+
+from verified_free_keys import VerifiedFreeKeys
+_verified_keys = VerifiedFreeKeys(DB_PATH, "bw_", legacy_adoption_enabled=True)
+_verified_keys.initialize()
 
 def _h(x): return hashlib.sha256(x.encode()).hexdigest()
 def _month():
@@ -118,7 +144,8 @@ def issue_key(tier, label="", email=""):
     return raw
 
 def lookup_key(raw):
-    return conn().execute("SELECT key_hash,tier,active FROM api_keys WHERE key_hash=?", (_h(raw),)).fetchone()
+    return _verified_keys.lookup(raw)
+
 
 def usage(kh):
     r = conn().execute("SELECT calls FROM usage_month WHERE month=? AND key_hash=?", (_month(), kh)).fetchone()
@@ -140,27 +167,33 @@ def record_inv(source, ext, tier, email, payload={}):
 def invoice_seen(ext):
     return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
 
-async def auth_dep(authorization: str | None = Header(default=None)):
+async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, detail={"error": "missing_api_key",
-            "free_key": "POST /keys/self-serve with {email}"})
-    row = lookup_key(authorization.split(None, 1)[1].strip())
+        raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
+    row = lookup_key(authorization.partition(" ")[2].strip())
     if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
     if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
-    rem = remaining(row["tier"], row["key_hash"])
-    if rem <= 0:
+    hold = quota_admission.admit(conn, row["key_hash"], TIERS[row["tier"]]["monthly_quota"])
+    if hold is None:
         raise HTTPException(429, detail={"error": "quota_exceeded",
             "upgrade": "https://identity-breach-response.org/#pricing"})
-    return row, rem
+    request.state.quota_hold = hold
+    return row, hold.prior_remaining
+
+_CUTOVER_PATHS = {"/v1/dns/cutover", "/v1/email/dmarc-cutover", "/v1/email/dmarc-cutover-matrix",
+                   "/v1/dns/cutover-demo"}
+
 
 @app.middleware("http")
 async def meter_mw(request, call_next):
-    resp = await call_next(request)
-    kr = getattr(request.state, "bw_key", None)
-    if kr is not None:
-        incr(kr["key_hash"])
-        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"])))
-        resp.headers["X-BW-Tier"] = kr["tier"]
+    resp = await quota_admission.metered(request, call_next, conn, "bw_key", tier_header="X-BW-Tier")
+    if request.url.path in _CUTOVER_PATHS:
+        resp.headers["Cache-Control"] = "private, no-store"
+    cutover_meter = getattr(request.state, "bw_cutover_meter", None)
+    if cutover_meter is not None:
+        remaining_calls, tier = cutover_meter
+        resp.headers["X-QuotaRemaining"] = str(remaining_calls)
+        resp.headers["X-BW-Tier"] = tier
     return resp
 
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
@@ -182,26 +215,36 @@ def _selfserve_ip_guard(request, conn_):
 
 # --------------------------------------------------------------------------
 def http_get(url, timeout=25):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+    size_limit = 2 * 1024 * 1024
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as response:
+        payload = response.read(size_limit + 1)
+    if len(payload) > size_limit:
+        raise ValueError("Provider response exceeded the size limit.")
+    return payload
 
 # ------------------------- news ingestion ---------------------------------
-def fetch_feeds() -> list[dict]:
-    items = []
-    for name, feed in NEWS_FEEDS:
-        try:
-            raw = http_get(feed, timeout=20)
-            root = ET.fromstring(raw)
-            for item in root.iter("item"):
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                pub = item.findtext("pubDate") or ""
-                desc = (item.findtext("description") or "").strip()[:300]
-                if title:
-                    items.append({"source": name, "title": title, "link": link,
-                                  "published": pub, "description": desc})
-        except Exception as e:
-            print(f"[news] {name} err: {e!r:.60}", flush=True)
-    return items
+NEWS_INTERVAL = timedelta(minutes=30)
+NEWS_RETRY = timedelta(minutes=5)
+
+
+def fetch_news_source(source):
+    name, feed = source
+    try:
+        raw = http_get(feed, timeout=20)
+        root = ET.fromstring(raw)
+        if root.tag != "rss" or root.find("channel") is None:
+            return name, None
+        articles = []
+        for item in root.iter("item"):
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            if title and link:
+                articles.append({"title": title, "link": link, "published": item.findtext("pubDate") or "",
+                                 "description": (item.findtext("description") or "").strip()[:300]})
+        return name, articles
+    except (OSError, ET.ParseError, HTTPClientError, ValueError):
+        return name, None
+
 
 def extract_entities(text: str) -> list[str]:
     """Naive capitalized-multiword company extraction from breach headlines."""
@@ -218,39 +261,77 @@ def extract_entities(text: str) -> list[str]:
             seen.add(e); out.append(e)
     return out[:6]
 
+def news_coverage(c, now):
+    sources = []
+    observed = 0
+    known = {row["source"]: row for row in c.execute("SELECT * FROM news_sources")}
+    for name, _ in NEWS_FEEDS:
+        row = known.get(name)
+        timestamp = row["observed_utc"] if row else None
+        attempted = row["attempted_utc"] if row else None
+        status = "unknown"
+        if row and row["status"] == "observed" and timestamp and now - datetime.fromisoformat(timestamp) < NEWS_INTERVAL:
+            status = "observed"
+            observed += 1
+        elif timestamp:
+            status = "stale"
+        sources.append({"source": name, "status": status, "observed_utc": timestamp, "attempted_utc": attempted})
+    coverage = "observed" if sources and observed == len(sources) else "partial" if observed else "unknown"
+    return {"status": coverage, "sources": sources}
+
+
 def ingest_news(force: bool = False):
-    with _LOCK, conn() as c:
-        last = c.execute("SELECT fetched_utc FROM news ORDER BY fetched_utc DESC LIMIT 1").fetchone()
-    if last and not force:
-        # throttle to 30 min
-        lt = last["fetched_utc"].replace("T"," ").replace("+00:00","")
-        try:
-            lt_dt = datetime.strptime(lt, "%Y-%m-%d %H:%M:%S")
-            if (datetime.now(timezone.utc).replace(tzinfo=None) - lt_dt) < timedelta(minutes=30):
-                return {"skipped": "fresh-enough"}
-        except Exception:
-            pass
-    items = fetch_feeds()
-    added = 0
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with _LOCK, conn() as c:
-        for it in items:
-            pub = it["published"]
-            try:
-                pub_dt = parsedate_to_datetime(pub).astimezone(timezone.utc).isoformat(timespec="seconds")
-            except Exception:
-                pub_dt = now
-            # only news items that smell like breach/security incidents
-            blob = it["title"] + " " + it["description"]
-            if not BREACH_WORDS.search(blob):
+    now = datetime.now(timezone.utc)
+    attempt = now.isoformat(timespec="microseconds")
+    due = []
+    with closing(conn()) as c, c:
+        c.execute("BEGIN IMMEDIATE")
+        seen = {row["source"]: row for row in c.execute("SELECT * FROM news_sources")}
+        for source in NEWS_FEEDS:
+            name, _ = source
+            row = seen.get(name)
+            if row:
+                delay = NEWS_INTERVAL if row["status"] == "observed" else NEWS_RETRY
+                if (not force or row["status"] == "pending") and now - datetime.fromisoformat(row["attempted_utc"]) < delay:
+                    continue
+            c.execute("""INSERT INTO news_sources(source,attempted_utc,status) VALUES(?,?,'pending')
+                         ON CONFLICT(source) DO UPDATE SET attempted_utc=excluded.attempted_utc,status='pending'""",
+                      (name, attempt))
+            due.append(source)
+    if not due:
+        return
+    with ThreadPoolExecutor(max_workers=len(due)) as pool:
+        results = list(pool.map(fetch_news_source, due))
+    completed = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(conn()) as c, c:
+        c.execute("BEGIN IMMEDIATE")
+        for source, items in results:
+            if items is None:
+                c.execute("UPDATE news_sources SET status='failed' WHERE source=? AND attempted_utc=?", (source, attempt))
                 continue
-            ents = ", ".join(extract_entities(it["title"]))
-            cur = c.execute(
-                "INSERT INTO news(published_utc,source,title,link,entities,fetched_utc) "
-                "SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM news WHERE link=?)",
-                (pub_dt, it["source"], it["title"], it["link"], ents, now, it["link"]))
-            added += 1 if cur.rowcount > 0 else 0
-    return {"fetched": len(items), "stored_new": added}
+            update = c.execute(
+                "UPDATE news_sources SET status='observed',observed_utc=? WHERE source=? AND attempted_utc=?",
+                (completed, source, attempt),
+            )
+            if not update.rowcount:
+                continue
+            for item in items:
+                if not BREACH_WORDS.search(item["title"] + " " + item["description"]):
+                    continue
+                try:
+                    published = parsedate_to_datetime(item["published"])
+                    if published.tzinfo is None:
+                        published = published.replace(tzinfo=timezone.utc)
+                    published = published.astimezone(timezone.utc).isoformat(timespec="seconds")
+                except (TypeError, ValueError, OverflowError):
+                    published = None
+                c.execute(
+                    "INSERT INTO news(published_utc,source,title,link,entities,fetched_utc) "
+                    "SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM news WHERE link=?)",
+                    (published, source, item["title"], item["link"], ", ".join(extract_entities(item["title"])),
+                     completed, item["link"]),
+                )
+
 
 # ------------------------- exposure audit ---------------------------------
 def _flatten_txt(data_str: str) -> str:
@@ -263,7 +344,6 @@ def _flatten_txt(data_str: str) -> str:
 
 
 def doh_query(name: str, rtype: str = "A", *, timeout: float = 15) -> list[str] | None:
-    from http.client import HTTPException as HTTPClientError
     record_type = {"A": 1, "MX": 15, "TXT": 16, "CAA": 257}[rtype]
     query = urllib.parse.urlencode({"name": name, "type": rtype})
     req = urllib.request.Request("https://cloudflare-dns.com/dns-query?" + query,
@@ -284,6 +364,13 @@ def doh_query(name: str, rtype: str = "A", *, timeout: float = 15) -> list[str] 
     for answer in answers:
         if not isinstance(answer, dict):
             return None
+        if rtype == "CAA":
+            if answer.get("type") in (5, 39):
+                return None
+            if (answer.get("type") == record_type and
+                    (not isinstance(answer.get("name"), str)
+                     or answer["name"].lower().rstrip(".") != name.lower().rstrip("."))):
+                return None
         if answer.get("type") != record_type:
             continue
         data = answer.get("data")
@@ -294,41 +381,56 @@ def doh_query(name: str, rtype: str = "A", *, timeout: float = 15) -> list[str] 
 
 def tls_info(domain: str) -> dict:
     try:
-        ctx = ssl.create_default_context()
-        with socket.create_connection((domain, 443), timeout=12) as raw:
-            with ctx.wrap_socket(raw, server_hostname=domain) as ss:
-                cert = ss.getpeercert()
-        nb = cert.get("notBefore"); ne = cert.get("notAfter")
-        from email.utils import parsedate_to_datetime as _pd
-        exp = _pd(ne) if ne else None
-        days = (exp - datetime.now(exp.tzinfo)).days if exp else None
-        return {"has_tls": True, "status": "present", "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName",""),
-                "expires_utc": exp.isoformat() if exp else "", "days_remaining": days,
-                "expiring_soon": days is not None and days < 21}
-    except Exception:
+        domain = domain_name(domain)
+        address, reason = mta_sts_serving._address(domain)
+        if address is None:
+            return {"has_tls": None, "status": "unknown", "error": reason}
+        context = ssl.create_default_context()
+        with socket.create_connection((address, 443), timeout=12) as raw:
+            with context.wrap_socket(raw, server_hostname=domain) as stream:
+                cert = stream.getpeercert()
+        expires = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), timezone.utc)
+        days = (expires - datetime.now(timezone.utc)).days
+        return {"has_tls": True, "status": "present",
+                "issuer": dict(item[0] for item in cert.get("issuer", [])).get("organizationName", ""),
+                "expires_utc": expires.isoformat(), "days_remaining": days, "expiring_soon": days < 21}
+    except (OSError, ValueError, KeyError):
         return {"has_tls": None, "status": "unknown", "error": "tls_probe_failed"}
 
-def ct_subdomains(domain: str, limit: int = 25) -> list[str]:
+
+def ct_subdomains(domain: str, limit: int = 25) -> dict:
     try:
-        raw = http_get(f"https://crt.sh/?q=%.{domain}&output=json", timeout=45)
-        j = json.loads(raw)
-        subs = set()
-        for e in j:
-            for nv in e.get("name_value","").split("\n"):
-                nv = nv.strip().lower().lstrip("*.")
-                if nv.endswith(domain) and nv != domain:
-                    subs.add(nv)
-        return sorted(subs)[:limit]
-    except Exception:
-        return []
+        query = urllib.parse.urlencode({"q": "%." + domain, "output": "json"})
+        rows = json.loads(http_get("https://crt.sh/?" + query, timeout=15))
+        if not isinstance(rows, list):
+            raise ValueError("Invalid CT response")
+        names = set()
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("name_value"), str):
+                raise ValueError("Invalid CT row")
+            for raw in row["name_value"].splitlines():
+                try:
+                    name = domain_name(raw)
+                except ValueError:
+                    continue
+                if name.endswith("." + domain):
+                    names.add(name)
+    except (OSError, HTTPClientError, ValueError, RecursionError):
+        return {"ct_status": "unknown", "ct_subdomains": None, "ct_error": "ct_provider_unavailable"}
+    return {"ct_status": "observed", "ct_subdomains": sorted(names)[:limit], "ct_truncated": len(names) > limit}
+
 
 def exposure_audit(domain: str, include_ct: bool = False) -> dict:
-    out = {"domain": domain, "audited_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    out = {"domain": domain, "audit_version": 2, "audited_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     mx = doh_query(domain, "MX")
     txt = doh_query(domain, "TXT")
     spf = next((record for record in (txt or []) if record.lower().startswith("v=spf1")), None)
     dmarc = doh_query("_dmarc." + domain, "TXT")
-    caa = doh_query(domain, "CAA")
+    caa = doh_query(domain, "CAA", timeout=3)
+    policy = mail_dmarc(domain, lambda name, kind: dmarc if name == "_dmarc." + domain
+                        else doh_query(name, kind, timeout=3))
+    authority = caa_evidence(domain, caa)
+    out["dns_evidence"] = {"dmarc": policy, "caa": authority}
     out["mx"] = mx[:8] if mx is not None else None
     out["spf_record"] = spf
     out["spf_present"] = bool(spf) if txt is not None else None
@@ -338,6 +440,7 @@ def exposure_audit(domain: str, include_ct: bool = False) -> dict:
               "dmarc": None if dmarc is None else bool(dmarc), "caa": out["caa_present"]}
     out["dns_checks"] = {key: "unknown" if value is None else "present" if value else "absent"
                          for key, value in checks.items()}
+    out["dns_checks"].update(dmarc=policy["status"], caa=authority["status"])
     out["tls"] = tls_info(domain)
     posture, notes = [], []
     if checks["mx"] is False:
@@ -346,9 +449,15 @@ def exposure_audit(domain: str, include_ct: bool = False) -> dict:
     if out["spf_present"] is False:
         posture.append("no-spf")
         notes.append("No SPF record observed for this name")
-    if mx and checks["dmarc"] is False:
+    if mx and policy["status"] == "absent":
         posture.append("no-dmarc")
-        notes.append("No direct DMARC policy record observed for this name")
+        notes.append("No DMARC policy was observed for this domain")
+    if policy.get("policy") == "none":
+        posture.append("dmarc-monitoring")
+        notes.append("The effective DMARC policy is monitoring only")
+    if authority["status"] == "absent":
+        posture.append("no-caa")
+        notes.append("No CAA record was observed at this name. A parent policy may apply.")
     if out["tls"].get("expiring_soon"):
         posture.append("tls-expiring")
         notes.append("TLS certificate expires within 21 days")
@@ -357,7 +466,7 @@ def exposure_audit(domain: str, include_ct: bool = False) -> dict:
     out["posture_flags"] = posture
     out["notes"] = notes
     if include_ct:
-        out["ct_subdomains"] = ct_subdomains(domain)
+        out.update(ct_subdomains(domain))
     return out
 
 # --------------------------------------------------------------------------
@@ -366,57 +475,69 @@ def health():
     return ok({"status": "up", "service": "BreachWatch", "version": "1.0.0"})
 
 @app.get("/v1/breaches/feed")
-async def breaches_feed(request: Request, limit: int = 20, authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.bw_key = row
-    await asyncio.get_event_loop().run_in_executor(None, ingest_news, False)
-    cap = 10 if row["tier"] == "free" else min(limit, 100)
-    with conn() as c:
-        rows = c.execute("SELECT published_utc,source,title,link,entities FROM news "
-                         "ORDER BY published_utc DESC LIMIT ?", (cap,)).fetchall()
-    return ok({"items": [dict(r) for r in rows], "count": len(rows)})
+async def breaches_feed(request: Request, limit: int = Query(default=20, ge=1, le=100),
+                        authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    await asyncio.to_thread(ingest_news)
+    cap = min(limit, 10) if row["tier"] == "free" else limit
+    with closing(conn()) as c:
+        rows = c.execute("SELECT published_utc,fetched_utc AS observed_utc,source,title,link,entities FROM news "
+                         "ORDER BY COALESCE(published_utc,fetched_utc) DESC,id DESC LIMIT ?", (cap,)).fetchall()
+        coverage = news_coverage(c, datetime.now(timezone.utc))
+    request.state.bw_key = row
+    return ok({"items": [dict(article) for article in rows], "count": len(rows), "source_coverage": coverage})
+
 
 @app.get("/v1/breaches/search")
-async def breaches_search(request: Request, q: str = "", limit: int = 25,
+async def breaches_search(request: Request, q: str = "", limit: int = Query(default=25, ge=1, le=100),
                           authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.bw_key = row
-    await asyncio.get_event_loop().run_in_executor(None, ingest_news, False)
+    row, _ = authpair
     q_low = q.lower().strip()
     if not q_low:
         raise HTTPException(400, detail={"error": "missing_query", "example": "?q=acme.com or ?q=Acme Corp"})
-    with conn() as c:
-        rows = c.execute("SELECT published_utc,source,title,link,entities FROM news "
-                         "ORDER BY published_utc DESC LIMIT 500").fetchall()
-    matches = [dict(r) for r in rows
-               if q_low in r["title"].lower() or q_low in r["entities"].lower()
-               or q_low in r["link"].lower()][:min(limit, 100 if row["tier"] != "free" else 10)]
-    return ok({"query": q, "matches": matches, "count": len(matches)},
+    await asyncio.to_thread(ingest_news)
+    with closing(conn()) as c:
+        rows = c.execute("SELECT published_utc,fetched_utc AS observed_utc,source,title,link,entities FROM news "
+                         "ORDER BY COALESCE(published_utc,fetched_utc) DESC,id DESC LIMIT 500").fetchall()
+        coverage = news_coverage(c, datetime.now(timezone.utc))
+    matches = [dict(article) for article in rows
+               if any(q_low in article[field].lower() for field in ("title", "entities", "link"))]
+    matches = matches[:min(limit, 10 if row["tier"] == "free" else 100)]
+    request.state.bw_key = row
+    return ok({"query": q, "matches": matches, "count": len(matches), "source_coverage": coverage},
               interpretation="keyword match on public breach headlines mentioning your term")
+
 
 @app.get("/v1/exposure/{domain}/audit")
 async def exposure(request: Request, domain: str, ct: int = 0, authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.bw_key = row
+    row, _ = authpair
     include_ct = bool(ct) and row["tier"] != "free"
-    if not re.match(r"^[a-z0-9.\-]+\.[a-z]{2,}$", domain.lower()):
-        raise HTTPException(400, detail={"error": "invalid_domain"})
-    cached = conn().execute("SELECT result_json,audited_utc FROM audits WHERE domain=?",
-                            (domain.lower(),)).fetchone()
+    try:
+        domain = domain_name(domain)
+    except ValueError:
+        raise HTTPException(400, detail={"error": "invalid_domain"}) from None
+    with closing(conn()) as c:
+        cached = c.execute("SELECT result_json,audited_utc FROM audits WHERE domain=?", (domain,)).fetchone()
     if cached:
         age_min = (datetime.now(timezone.utc) -
-                   datetime.fromisoformat(cached["audited_utc"])).total_seconds()/60
+                   datetime.fromisoformat(cached["audited_utc"])).total_seconds() / 60
         previous = json.loads(cached["result_json"])
-        if "dns_checks" in previous and (not include_ct or "ct_subdomains" in previous):
-            ttl_minutes = 1440 if row["tier"] == "free" else 60
-            if "unknown" in previous["dns_checks"].values() or previous["tls"]["status"] == "unknown":
+        ttl_minutes = 1440 if row["tier"] == "free" else 60
+        if previous.get("audit_version") == 2 and (not include_ct or "ct_status" in previous):
+            if ("unknown" in previous["dns_checks"].values() or previous["tls"]["status"] == "unknown"
+                    or include_ct and previous["ct_status"] == "unknown"):
                 ttl_minutes = 5
             if age_min < ttl_minutes:
                 if not include_ct:
-                    previous.pop("ct_subdomains", None)
+                    previous = {key: value for key, value in previous.items() if not key.startswith("ct_")}
+                request.state.bw_key = row
                 return ok({**previous, "cached_minutes_ago": round(age_min)})
-    data = await asyncio.get_event_loop().run_in_executor(None, exposure_audit, domain.lower(), include_ct)
-    with _LOCK, conn() as c:
+    data = await asyncio.to_thread(exposure_audit, domain, include_ct)
+    with _LOCK, closing(conn()) as c, c:
         c.execute("INSERT INTO audits(domain,result_json,audited_utc) VALUES(?,?,?) "
                   "ON CONFLICT(domain) DO UPDATE SET result_json=excluded.result_json,audited_utc=excluded.audited_utc",
-                  (domain.lower(), json.dumps(data), data["audited_utc"]))
+                  (domain, json.dumps(data), data["audited_utc"]))
+    request.state.bw_key = row
     return ok(data)
 
 @app.post("/v1/watches")
@@ -433,18 +554,8 @@ async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
     return ok({"watch_added": True, "email": email, "keywords": keywords,
                "note": "daily digest via email once SMTP configured; API polling available now"})
 
-@app.post("/keys/self-serve")
-async def self_serve(request: Request):
-    _selfserve_ip_guard(request, conn() if callable(conn) else conn)
-    try: body = await request.json()
-    except Exception: body = {}
-    email = (body.get("email") or "").strip().lower()
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        raise HTTPException(400, detail={"error": "invalid_email"})
-    key = issue_key(tier="free", label=f"self-serve:{email}", email=email)
-    record_inv(source="comp", ext=f"free:{email}", tier="free", email=email, payload={})
-    return {"ok": True, "data": {"api_key": key, "tier": "free",
-        "quota": TIERS["free"]["monthly_quota"], "docs": "https://identity-breach-response.org/docs"}}
+from verified_signup_routes import signup_router
+app.include_router(signup_router(_verified_keys, "breachwatch"))
 
 @app.post("/checkout/{tier}")
 async def checkout(tier: str):
@@ -459,6 +570,7 @@ async def checkout(tier: str):
         "success_url": "https://identity-breach-response.org/thanks?session_id={CHECKOUT_SESSION_ID}",
         "cancel_url": "https://identity-breach-response.org/#pricing",
         "client_reference_id": tier,
+        "metadata[oa_product]": "breachwatch",
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "eur",
         "line_items[0][price_data][unit_amount]": str(amt*100),
@@ -478,56 +590,22 @@ async def pay_redirect(tier: str):
     j = await checkout(tier)
     return RedirectResponse(j["data"]["checkout_url"], status_code=303)
 
+_CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in TIER_PRICES_EUR.items()}
+
 @app.get("/thanks", response_class=HTMLResponse)
-async def thanks(request: Request, session_id: str = ""):
-    sk = os.environ.get("STRIPE_SECRET_KEY", "")
-    if session_id and sk:
-        import httpx as _hx
-        async with _hx.AsyncClient(timeout=30) as cli:
-            r = await cli.get(f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
-                              headers={"Authorization": f"Bearer {sk}"})
-        if r.status_code == 200:
-            sess = r.json()
-            if sess.get("payment_status") == "paid":
-                email = (sess.get("customer_details") or {}).get("email", "")
-                tier = sess.get("client_reference_id", "watch")
-                key = issue_key(tier=tier, label=f"stripe:{sess['id']}", email=email)
-                record_inv(source="stripe", ext=sess["id"], tier=tier, email=email,
-                           payload={**sess, "_issued_key": key})
-                import html as _h
-                return (f"<h2>You're in! 🛡️</h2><p>Tier: <b>{_h.escape(tier)}</b></p>"
-                        f"<p>Your API key:</p><pre style='font-size:18px'>{_h.escape(key)}</pre>"
-                        f"<p>Docs: <a href='/docs'>identity-breach-response.org/docs</a></p>")
-    return "<h2>Thanks!</h2><p>Key delivery in progress. Email support@identity-breach-response.org if nothing in 10 min.</p>"
+async def thanks(session_id: str = ""):
+    return await stripe_checkout.thank_you(conn, "breachwatch", _CHECKOUT_AMOUNTS, "bw_",
+        "email", session_id, os.environ.get("STRIPE_SECRET_KEY", ""),
+        '<p>If you already saved your key, keep using it. Contact support@market-insight-global.com for order assistance.</p>')
 
 @app.post("/webhooks/stripe")
 async def stripe_webhook(request: Request):
-    import hashlib, hmac as _hm
-    payload = await request.body()
-    sig = request.headers.get("Stripe-Signature", "")
-    secret = os.environ.get("BW_STRIPE_WEBHOOK_SECRET", "")
-    if secret and sig:
-        parts = dict(p.split("=", 1) for p in sig.split(",") if "=" in p)
-        calc = _hm.new(secret.encode(), f"{parts.get('t','')}.".encode() + payload, hashlib.sha256).hexdigest()
-        if not _hm.compare_digest(calc, parts.get("v1", "")):
-            return JSONResponse(status_code=400, content={"ok": False, "error": "bad_signature"})
-    try: ev = json.loads(payload)
-    except Exception: return JSONResponse(status_code=400, content={"ok": False, "error": "bad_json"})
-    et = ev.get("type", ""); ob = (ev.get("data") or {}).get("object") or {}
-    if et == "checkout.session.completed" and ob.get("payment_status") == "paid":
-        ext = ob.get("id", "")
-        if invoice_seen(ext): return {"ok": True, "data": {"duplicate": True}}
-        email = (ob.get("customer_details") or {}).get("email", "")
-        tier = ob.get("client_reference_id", "watch")
-        key = issue_key(tier=tier, label=f"stripe:{ext}", email=email)
-        record_inv(source="stripe", ext=ext, tier=tier, email=email, payload={**ob, "_issued_key": key})
-        print(f"[billing] BreachWatch PAID {tier} by {email}", flush=True)
-    return {"ok": True, "data": {"ignored": et}}
+    event = await stripe_checkout.read_event(request, os.environ.get("BW_STRIPE_WEBHOOK_SECRET", ""))
+    return await asyncio.to_thread(stripe_checkout.webhook_reply, event, conn, "breachwatch", _CHECKOUT_AMOUNTS)
 
 @app.get("/admin/stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
-    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
-        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=bw-admin"})
+    require_admin(creds, ADMIN_USER, ADMIN_PASS)
     with conn() as c:
         return ok({"news_stored": c.execute("SELECT COUNT(*) c FROM news").fetchone()["c"],
                    "audits_cached": c.execute("SELECT COUNT(*) c FROM audits").fetchone()["c"],
@@ -544,40 +622,7 @@ def bundle_page():
 
 @app.post("/checkout/bundle", include_in_schema=True)
 async def checkout_bundle():
-    """Bundle = all four products at discounted rate. Stripe one-session sub with line items per product."""
-    import httpx as _hx
-    sk = os.environ.get("STRIPE_SECRET_KEY", "")
-    line_items = [
-        ("MIG Professional", "500k financial data calls/mo", 7900),
-        ("DropRadar Desk", "5k domain intel calls/mo", 9900),
-        ("BreachWatch Shield", "2.5k exposure audit calls/mo", 7900),
-        ("EdgeScope SOC", "250 domains CT radar", 9900),
-    ]
-    subtotal = sum(p[2] for p in line_items)  # 35600 = 356 eur
-    bundle_price = 13500  # €135
-    # We charge bundle_price as single line item; product_data describes bundle.
-    form = {
-        "mode": "subscription",
-        "success_url": "https://market-insight-global.com/thanks?session_id={CHECKOUT_SESSION_ID}",
-        "cancel_url": "https://market-insight-global.com/bundle",
-        "client_reference_id": "infrastructure_bundle",
-        "line_items[0][quantity]": "1",
-        "line_items[0][price_data][currency]": "eur",
-        "line_items[0][price_data][unit_amount]": str(bundle_price),
-        "line_items[0][price_data][recurring][interval]": "month",
-        "line_items[0][price_data][product_data][name]": "Open Agents Infrastructure Bundle",
-        "line_items[0][price_data][product_data][description]": "MIG Pro + DropRadar Desk + BreachWatch Shield + EdgeScope SOC — all four APIs",
-    }
-    async with _hx.AsyncClient(timeout=30) as cli:
-        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
-                           headers={"Authorization": f"Bearer {sk}"})
-    if r.status_code >= 400:
-        raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
-    ss = r.json()
-    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"],
-                                  "bundle_price_eur": bundle_price/100,
-                                  "individual_total_eur": subtotal/100,
-                                  "savings_eur": (subtotal-bundle_price)/100}}
+    raise HTTPException(410, detail={"error": "checkout_unavailable"})
 
 # --------------------------- landing --------------------------------------
 STATIC = BASE_DIR / "static"
@@ -592,16 +637,17 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
 import sys as _sys
-_sys.path.insert(0, "/home/hermes/apps/_shared")
-from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import dmarc_cutover, dns_cutover, mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
+_sys.path.insert(0, str(_RUNTIME))
+from mcp_transport import build_mcp_router, _proxy, email_signup_help, format_tool_path
+from _shared_mirror import monthly_quota
+from _shared_mirror import cutover_demo, dmarc_cutover, dns_cutover, mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
 from _shared_mirror.dns_propagation import SCHEMA as DNS_PROPAGATION_SCHEMA
 from _shared_mirror.dns_propagation import observe as observe_dns, report as dns_report, request_values as dns_request_values
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.15.0', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.17.3', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.')
 
 from _shared_mirror import nextjs_advisory
 
@@ -635,6 +681,8 @@ _MCP_TOOL_TABLE = [
      "method": "POST", "path": "/v1/email/transport", "schema": mail_transport.SCHEMA, "body": True},
     {"name": "bw_nextjs_advisory", "description": nextjs_advisory.DESCRIPTION, "method": "POST",
      "path": "/v1/advisories/nextjs", "schema": nextjs_advisory.SCHEMA, "body": True},
+    {"name": "bw_cutover_demo", "description": cutover_demo.DESCRIPTION,
+     "method": "POST", "path": "/v1/dns/cutover-demo", "schema": cutover_demo.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -652,9 +700,18 @@ def _mcp_handler(tool, args, caller_key):
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
                  "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+_build_tools.append({
+    "name": "bw_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
+    "caller_bound": True,
+    "handler": lambda arguments, caller_key: monthly_quota.receipt(
+        arguments, caller_key, _verified_keys, TIERS,
+    ),
+})
+_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+_KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
 app.include_router(build_mcp_router(
     _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
-    manifest=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()),
+    manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
 ))
 
 
@@ -671,8 +728,8 @@ def _registry_auth():
     return Response(content=_REGISTRY_AUTH + "\n", media_type="text/plain")
 # ---- SEO: sitemap.xml + robots.txt (shared module) ----
 import sys as _sse
-_sse.path.insert(0, "/home/hermes/apps/_shared")
-from _shared_mirror.mail_checks import MAIL_PAGE, mail_observation, selector_value
+_sse.path.insert(0, str(_RUNTIME))
+from _shared_mirror.mail_checks import MAIL_PAGE, caa as caa_evidence, dmarc as mail_dmarc, mail_observation, selector_value
 from _shared_mirror.public_utility import Observations, PublicBudget, domain_name, json_object, mount_public_utilities, utc_now
 
 _mail_observations = Observations(parallel=2)
@@ -682,7 +739,8 @@ _cutover_observations = Observations(parallel=2)
 _cutover_proofs = Observations(parallel=2)
 _cutover_authorization = Path(DB_PATH).parent / "cutover-pilot" / "authorization.json"
 _cutover_signer = Path(DB_PATH).parent / "cutover-proof.key"
-_dmarc_cutover_budget = PublicBudget()
+_cutover_budget = PublicBudget()
+_cutover_demo_budget = PublicBudget()
 _mail_routing_observations = Observations(parallel=3)
 _mta_sts_observations = Observations(parallel=3)
 _mta_sts_policy_mx_observations = Observations(parallel=3)
@@ -739,12 +797,58 @@ async def _cutover_zone_authorization(zone, key_hash, *, challenge_only=False):
     secret = dns_cutover.signing_key(_cutover_signer)
     if secret is None:
         raise HTTPException(503, detail="DNS cutover proof is temporarily unavailable.")
-    if challenge_only:
-        return dns_cutover.challenge(secret, key_hash, zone)
-    return await _cutover_proofs.get(
-        (zone, key_hash), lambda: asyncio.to_thread(dns_cutover.authorize, secret, key_hash, zone),
-        cache_if=lambda _: False,
-    )
+    if not challenge_only:
+        authorization = await _cutover_proofs.get(
+            object(), lambda: asyncio.to_thread(dns_cutover.authorize, secret, key_hash, zone),
+            cache_if=lambda _: False,
+        )
+        if authorization["status"] != "required":
+            return authorization
+    try:
+        return await asyncio.to_thread(dns_cutover.pending_challenge, conn, secret, key_hash, zone)
+    except sqlite3.OperationalError:
+        raise HTTPException(503, detail="DNS cutover proof is temporarily unavailable.",
+                            headers={"Retry-After": "2"}) from None
+
+
+def _settle_cutover(raw, hold):
+    """Charge completed work only while the same credential remains active."""
+    try:
+        with closing(conn()) as db, db:
+            db.execute("PRAGMA busy_timeout=1000")
+            db.execute("BEGIN IMMEDIATE")
+            current = _verified_keys.lookup_on(db, raw)
+            if current is None or current["key_hash"] != hold.principal:
+                raise HTTPException(401, detail={"error": "invalid_api_key"})
+            if not current["active"]:
+                raise HTTPException(403, detail={"error": "key_disabled"})
+            remaining_calls, charged = quota_admission.settle_on(db, hold, True, int(time.time()))
+            if not charged:
+                raise HTTPException(503, detail="Cutover metering reservation expired.")
+            return remaining_calls, current["tier"]
+    except sqlite3.OperationalError:
+        raise HTTPException(503, detail="Cutover metering is temporarily unavailable.",
+                            headers={"Retry-After": "2"}) from None
+
+
+async def _charge_cutover(request, actor):
+    raw = request.headers["authorization"].partition(" ")[2].strip()
+    hold = request.state.quota_hold
+    request.state.bw_cutover_meter = await asyncio.to_thread(_settle_cutover, raw, hold)
+    request.state.quota_hold = None
+
+
+@app.post("/v1/dns/cutover-demo", description=cutover_demo.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": cutover_demo.SCHEMA}}}})
+async def cutover_walkthrough(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        scenario = cutover_demo.request_values(await json_object(request, max_bytes=256))
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    _cutover_demo_budget.spend(row["key_hash"])
+    return ok(cutover_demo.run(scenario))
 
 
 @app.post("/v1/dns/cutover", description=dns_cutover.DESCRIPTION,
@@ -760,17 +864,16 @@ async def dns_cutover_verify(request: Request, authpair: tuple = Depends(auth_de
         raise HTTPException(400, detail="The DNS cutover request is too deeply nested.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    key_hash = row["key_hash"]
-    authorization = await _cutover_zone_authorization(zone, key_hash, challenge_only=plan is None)
-    if plan is not None and authorization.get("method") != "operator_pilot":
-        request.state.bw_key = row
+    _cutover_budget.spend(row["key_hash"])
+    authorization = await _cutover_zone_authorization(zone, row["credential_hash"], challenge_only=plan is None)
     if plan is None or authorization["status"] != "verified":
         return ok({"zone": zone, "authorization": authorization})
     sample = await _cutover_observations.get(
         (zone, plan), lambda: asyncio.to_thread(dns_cutover.observe, zone, plan), cache_if=lambda _: False,
     )
     result = dns_cutover.with_comparison(sample, previous)
-    request.state.bw_key = row
+    if dns_cutover.observation_completed(sample):
+        await _charge_cutover(request, row)
     return ok({**result, "authorization": authorization})
 
 
@@ -786,11 +889,11 @@ async def dmarc_cutover_comparison(request: Request, authpair: tuple = Depends(a
         raise HTTPException(400, detail="The DMARC cutover request is too deeply nested.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    key_hash = row["key_hash"]
-    _dmarc_cutover_budget.spend(key_hash)
-    authorization = await _cutover_zone_authorization(zone, key_hash)
+    _cutover_budget.spend(row["key_hash"])
+    authorization = await _cutover_zone_authorization(zone, row["credential_hash"])
     result = dmarc_cutover.compare(zone, cutover, documents, authorization)
-    request.state.bw_key = row
+    if authorization["status"] == "verified" and any(xml is not None for xml in documents):
+        await _charge_cutover(request, row)
     return ok(result)
 
 
@@ -886,7 +989,7 @@ async def mta_sts_serving_proof(request: Request, authpair: tuple = Depends(auth
         domain, owner, expected = mta_sts_serving.request_values(body)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    result = await _mta_sts_serving_result(domain, owner, row["key_hash"], expected)
+    result = await _mta_sts_serving_result(domain, owner, row["credential_hash"], expected)
     request.state.bw_key = row
     return ok(result)
 
@@ -927,7 +1030,7 @@ async def mail_transport_receipt(request: Request, authpair: tuple = Depends(aut
         checks["policy_check"] = _mta_sts_policy_result(domain, values.policy_sha256, values.policy)
     if values.proof_name is not None:
         if values.policy["status"] == "valid":
-            checks["serving_proof"] = _mta_sts_serving_result(domain, values.proof_name, row["key_hash"],
+            checks["serving_proof"] = _mta_sts_serving_result(domain, values.proof_name, row["credential_hash"],
                                                               values.policy_sha256)
         else:
             report["serving_proof"] = {"comparison": "not_checked", "reason": "invalid_supplied_policy"}
@@ -940,7 +1043,7 @@ async def mail_transport_receipt(request: Request, authpair: tuple = Depends(aut
 
 _public_paths = mount_public_utilities(
     app, origin="https://identity-breach-response.org", brand="BreachWatch",
-    contact="support@identity-breach-response.org", static=STATIC,
+    contact="support@market-insight-global.com", static=STATIC,
     pages={"/dmarc-checker": {**MAIL_PAGE, "read": _email_auth_report}},
 )
 
@@ -960,7 +1063,7 @@ async def supplied_nextjs_advisory(request: Request, authpair: tuple = Depends(a
     _advisory_budget.spend(row["key_hash"])
     body = await json_object(request, max_bytes=nextjs_advisory.MAX_BODY_BYTES)
     try:
-        result = await asyncio.to_thread(nextjs_advisory.receipt, body, row["key_hash"])
+        result = await asyncio.to_thread(nextjs_advisory.receipt, body, row["credential_hash"])
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     request.state.bw_key = row
@@ -979,9 +1082,9 @@ async def dmarc_cutover_matrix(request: Request, authpair: tuple = Depends(auth_
         raise HTTPException(400, detail="The cutover matrix request is too deeply nested.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    key_hash = row["key_hash"]
-    _dmarc_cutover_budget.spend(key_hash)
-    authorization = await _cutover_zone_authorization(zone, key_hash)
+    _cutover_budget.spend(row["key_hash"])
+    authorization = await _cutover_zone_authorization(zone, row["credential_hash"])
     result = await asyncio.to_thread(dmarc_matrix.compare, zone, cutover, pairs, authorization)
-    request.state.bw_key = row
+    if authorization["status"] == "verified" and any(xml is not None for documents in pairs.values() for xml in documents):
+        await _charge_cutover(request, row)
     return ok(result)

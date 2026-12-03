@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from test_dns_cutover import PLAN, ZONE
+from test_dns_cutover import AUTH, NS_COVERAGE, PLAN, ZONE, negative, txt
 from _shared_mirror import dns_cutover as cutover, dns_ownership
 
 with tempfile.TemporaryDirectory() as startup:
@@ -105,6 +105,16 @@ class CutoverRouteTests(unittest.TestCase):
         }.items():
             stack.enter_context(patch.object(bw, name, value))
         bw.migrate()
+        store = bw.VerifiedFreeKeys(bw.DB_PATH, "bw_")
+        store.initialize()
+        stack.enter_context(patch.object(bw, "_verified_keys", store))
+        plan, _ = cutover.request_values(ZONE, PLAN)
+        samples = {(name, kind, "authoritative", AUTH[0]):
+                   txt(name, value.decode()) if value is not None else negative()
+                   for name, kind, value in plan}
+        self.completed_cutover = cutover.receipt_from_samples(
+            ZONE, plan, NS_COVERAGE, samples, observed="2026-12-03T08:00:00+00:00",
+        )
         self.raw = bw.issue_key("free", label="ordinary")
         self.other = bw.issue_key("free", label="other")
         self.headers = {"Authorization": f"Bearer {self.raw}"}
@@ -124,7 +134,7 @@ class CutoverRouteTests(unittest.TestCase):
             check.assert_not_called()
             unknown = self.client.post(ROUTE, headers=self.headers, json=PLAN)
             self.assertEqual(unknown.json()["data"], {"zone": ZONE, "authorization": {"status": "unknown"}})
-            self.assertEqual(unknown.headers["X-QuotaRemaining"], "19")
+            self.assertNotIn("X-QuotaRemaining", unknown.headers)
             observe.assert_not_called()
 
     def test_published_txt_is_checked_for_each_plan_and_each_caller(self):
@@ -132,7 +142,7 @@ class CutoverRouteTests(unittest.TestCase):
         proof = issued["authorization"]["challenge"]["value"].encode()
         with (patch.object(dns_ownership, "exact_values", return_value=(SOA,)),
               patch.object(dns_ownership, "txt_values", side_effect=[(proof,), (proof,), ()]) as read,
-              patch.object(cutover, "observe", return_value={"receipt_version": 1, "zone": ZONE}) as observe):
+              patch.object(cutover, "observe", return_value=self.completed_cutover) as observe):
             other = self.client.post(ROUTE, headers={"Authorization": f"Bearer {self.other}"}, json=PLAN)
             self.assertEqual(other.json()["data"]["authorization"]["status"], "required")
             observe.assert_not_called()
@@ -143,7 +153,7 @@ class CutoverRouteTests(unittest.TestCase):
             removed = self.client.post(ROUTE, headers=self.headers, json=PLAN)
             self.assertEqual(removed.json()["data"]["authorization"]["status"], "required")
             self.assertNotIn("receipt_version", removed.json()["data"])
-            self.assertEqual(removed.headers["X-QuotaRemaining"], "18")
+            self.assertNotIn("X-QuotaRemaining", removed.headers)
             self.assertEqual(read.call_count, 3)
             observe.assert_called_once()
 
@@ -151,7 +161,7 @@ class CutoverRouteTests(unittest.TestCase):
         self.pilot.write_text(json.dumps({"zone": ZONE, "key_hash": bw._h(self.raw)}))
         self.signer.unlink()
         with patch.object(cutover, "authorize") as proof, \
-                patch.object(cutover, "observe", return_value={"receipt_version": 1}) as observe:
+                patch.object(cutover, "observe", return_value=self.completed_cutover) as observe:
             result = self.client.post(ROUTE, headers=self.headers, json=PLAN)
             self.assertEqual(result.json()["data"]["authorization"], {"status": "verified", "method": "operator_pilot"})
             self.assertEqual(result.headers["X-QuotaRemaining"], "19")

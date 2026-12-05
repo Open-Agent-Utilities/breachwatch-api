@@ -77,6 +77,7 @@ _sb.path.insert(0, str(_RUNTIME))
 from branding import mount_brand_routes
 import quota_admission, stripe_checkout
 from gateway_guard import require_admin
+from portfolio_stats import PortfolioStats
 mount_brand_routes(app, 'breachwatch')
 
 # --------------------------------------------------------------------------
@@ -167,12 +168,17 @@ def record_inv(source, ext, tier, email, payload={}):
 def invoice_seen(ext):
     return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
 
-async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
+def require_key(authorization: str | None = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
     row = lookup_key(authorization.partition(" ")[2].strip())
     if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
     if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
+    return row
+
+
+async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
+    row = require_key(authorization)
     hold = quota_admission.admit(conn, row["key_hash"], TIERS[row["tier"]]["monthly_quota"])
     if hold is None:
         raise HTTPException(429, detail={"error": "quota_exceeded",
@@ -603,7 +609,7 @@ async def stripe_webhook(request: Request):
     event = await stripe_checkout.read_event(request, os.environ.get("BW_STRIPE_WEBHOOK_SECRET", ""))
     return await asyncio.to_thread(stripe_checkout.webhook_reply, event, conn, "breachwatch", _CHECKOUT_AMOUNTS)
 
-@app.get("/admin/stats", include_in_schema=False)
+@app.get("/admin/operational-stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
     require_admin(creds, ADMIN_USER, ADMIN_PASS)
     with conn() as c:
@@ -638,7 +644,8 @@ def docs(): return (STATIC / "bw_docs.html").read_text()
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
 import sys as _sys
 _sys.path.insert(0, str(_RUNTIME))
-from mcp_transport import build_mcp_router, _proxy, email_signup_help, format_tool_path
+from mcp_transport import _proxy, email_signup_help, format_tool_path
+from portfolio_mcp_transport import build_mcp_router
 from _shared_mirror import monthly_quota
 from _shared_mirror import cutover_demo, dmarc_cutover, dns_cutover, mail_routing, mail_transport, mta_sts, mta_sts_policy, mta_sts_serving, tls_rpt
 from _shared_mirror.dns_propagation import DESCRIPTION as DNS_PROPAGATION_DESCRIPTION
@@ -647,17 +654,17 @@ from _shared_mirror.dns_propagation import observe as observe_dns, report as dns
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.17.3', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.17.5', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.')
 
 from _shared_mirror import nextjs_advisory
 
 from _shared_mirror import dmarc_matrix
 
 _MCP_TOOL_TABLE = [
-    {"name": "bw_dmarc_cutover_matrix", "description": dmarc_matrix.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/dmarc-cutover-matrix", "schema": dmarc_matrix.SCHEMA, "body": True},
     {"name": 'bw_audit', "description": 'Passive domain exposure audit (SPF/DMARC/TLS)', "method": 'GET', "path": '/v1/exposure/{domain}/audit',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
+    {"name": "bw_dmarc_cutover_matrix", "description": dmarc_matrix.DESCRIPTION,
+     "method": "POST", "path": "/v1/email/dmarc-cutover-matrix", "schema": dmarc_matrix.SCHEMA, "body": True},
     {"name": 'bw_news', "description": 'Breach-news headlines for a keyword', "method": 'GET', "path": '/v1/breaches/search?q={keyword}',
      "schema": {'type': 'object', 'properties': {'keyword': {'type': 'string', 'default': 'breach'}}}, "body": None},
     {'name': 'bw_email_auth', 'description': 'Inspect published DMARC, SPF, MX and optional DKIM records.', 'method': 'POST', 'path': '/v1/email/auth-check', 'schema': {'type': 'object', 'required': ['domain'], 'properties': {'domain': {'type': 'string'}, 'selector': {'type': 'string'}, 'refresh': {'type': 'boolean', 'default': False}}}, 'body': True},
@@ -681,7 +688,7 @@ _MCP_TOOL_TABLE = [
      "method": "POST", "path": "/v1/email/transport", "schema": mail_transport.SCHEMA, "body": True},
     {"name": "bw_nextjs_advisory", "description": nextjs_advisory.DESCRIPTION, "method": "POST",
      "path": "/v1/advisories/nextjs", "schema": nextjs_advisory.SCHEMA, "body": True},
-    {"name": "bw_cutover_demo", "description": cutover_demo.DESCRIPTION,
+    {"name": "bw_cutover_demo", "description": cutover_demo.DESCRIPTION + " Uses no monthly calls.",
      "method": "POST", "path": "/v1/dns/cutover-demo", "schema": cutover_demo.SCHEMA, "body": True},
 ]
 
@@ -709,9 +716,12 @@ _build_tools.append({
 })
 _MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
 _KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
+_PORTFOLIO_STATS = PortfolioStats(DB_PATH, "breachwatch", lookup_key)
+app.include_router(_PORTFOLIO_STATS.router())
 app.include_router(build_mcp_router(
     _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
     manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
+    lookup_key=lookup_key, portfolio_stats=_PORTFOLIO_STATS,
 ))
 
 
@@ -841,8 +851,7 @@ async def _charge_cutover(request, actor):
 @app.post("/v1/dns/cutover-demo", description=cutover_demo.DESCRIPTION,
           openapi_extra={"requestBody": {"required": True, "content": {
               "application/json": {"schema": cutover_demo.SCHEMA}}}})
-async def cutover_walkthrough(request: Request, authpair: tuple = Depends(auth_dep)):
-    row, _ = authpair
+async def cutover_walkthrough(request: Request, row=Depends(require_key)):
     try:
         scenario = cutover_demo.request_values(await json_object(request, max_bytes=256))
     except ValueError as error:

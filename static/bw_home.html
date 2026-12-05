@@ -32,6 +32,16 @@ ul.feat{list-style:none;font-size:14px;margin-top:10px}
 ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
 .btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#ede9fe;color:#5b21b6}
 footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b6680;font-size:13px}
+
+.mcp-setup{max-width:100%;margin:1.75rem 0}
+.mcp-setup h2{margin:0 0 .45rem}
+.mcp-setup details{margin:.5rem 0}
+.mcp-setup details p{margin:.4rem 0}
+.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
+.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
+.mcp-url{overflow-wrap:anywhere}
+.mcp-compatible{margin-top:.65rem}
 </style>
 </head>
 <body>
@@ -45,6 +55,55 @@ footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b
 <h1>Know when breach news touches your company — and see what attackers see.</h1>
 <p class="sub">Two monitoring layers in one API: (1) breach &amp; incident headlines from security media, keyword-matched to your company; (2) a passive domain-exposure audit — mail spoofing posture, TLS health, forgotten subdomains in Certificate Transparency logs.</p>
 <p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
+<p class="mcp-compatible">Works with Claude, Cursor and other MCP clients.</p>
+
+<section class="mcp-setup" aria-labelledby="connect-agent">
+  <h2 id="connect-agent">Connect your agent</h2>
+  <p>MCP URL <code class="mcp-url">https://identity-breach-response.org/mcp</code></p>
+  <p>Replace <code>YOUR_KEY</code> with your free API key.</p>
+  <details>
+    <summary>Claude Code</summary>
+    <p>Run this command in your terminal.</p>
+    <pre tabindex="0"><code>claude mcp add --transport http breachwatch https://identity-breach-response.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
+  </details>
+  <details>
+    <summary>Cursor</summary>
+    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
+    <pre tabindex="0"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;breachwatch&quot;: {
+      &quot;url&quot;: &quot;https://identity-breach-response.org/mcp&quot;,
+      &quot;headers&quot;: {
+        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
+      }
+    }
+  }
+}</code></pre>
+  </details>
+  <details>
+    <summary>Claude Desktop</summary>
+    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
+    <pre tabindex="0"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;breachwatch&quot;: {
+      &quot;command&quot;: &quot;npx&quot;,
+      &quot;args&quot;: [
+        &quot;-y&quot;,
+        &quot;mcp-remote&quot;,
+        &quot;https://identity-breach-response.org/mcp&quot;,
+        &quot;--header&quot;,
+        &quot;Authorization:${AUTH_HEADER}&quot;
+      ],
+      &quot;env&quot;: {
+        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
+      }
+    }
+  }
+}</code></pre>
+  </details>
+  
+</section>
+
 
 <h2>Honest positioning</h2>
 <table>
@@ -87,7 +146,9 @@ GET /v1/exposure/acme.com/audit
 BreachWatch · operated by Open Agents · support@market-insight-global.com<br>
 Data from public sources (security media RSS, public DNS, Certificate Transparency logs).
 We never sell or redistribute stolen credentials. © 2026 Open Agents
- <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
+ <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a><br>
+<a href="https://serverdex.io/server/org-identity-breach-response-breachwatch?utm_source=badge"><img src="https://serverdex.io/brand/badge.svg" alt="BreachWatch listed on Serverdex" width="123" height="40" loading="lazy"></a>
+</footer>
 </main>
 <script>
 async function buy(t){const el=event.target;el.textContent='Redirecting…';

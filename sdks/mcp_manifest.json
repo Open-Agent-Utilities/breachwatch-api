@@ -7,11 +7,26 @@
     "auth": {
       "type": "bearer",
       "key_env": "BREACHWATCH_API_KEY",
-      "free_key_signup": "https://identity-breach-response.org/docs"
+      "free_key_signup": "https://identity-breach-response.org/docs#get-access"
     },
     "url": "https://identity-breach-response.org/mcp"
   },
   "tools": [
+    {
+      "name": "bw_audit",
+      "description": "Passive domain exposure audit (SPF/DMARC/TLS)",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
     {
       "name": "bw_dmarc_cutover_matrix",
       "description": "Compare up to three independent DMARC report pairs for one verified cutover zone.",
@@ -79,21 +94,6 @@
             }
           }
         }
-      }
-    },
-    {
-      "name": "bw_audit",
-      "description": "Passive domain exposure audit (SPF/DMARC/TLS)",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ]
       }
     },
     {
@@ -562,7 +562,7 @@
     },
     {
       "name": "bw_cutover_demo",
-      "description": "Try DNS and DMARC cutovers with fixed examples. No DNS changes or uploaded reports are needed.",
+      "description": "Try DNS and DMARC cutovers with fixed examples. No DNS changes or uploaded reports are needed. Uses no monthly calls.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

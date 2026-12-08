@@ -165,7 +165,7 @@ def mount_public_utilities(app, *, origin, brand, contact, static, pages):
     def javascript():
         return FileResponse(static / "public_tool.js", media_type="text/javascript")
 
-    @router.get("/terms")
+    @router.api_route("/terms", methods=["GET", "HEAD"])
     def terms():
         return document("/terms", "Free tool terms", f"Use and limits of {brand}'s free tools.",
                         f'<article class="policy"><h1>Free tool terms</h1>'
@@ -173,7 +173,7 @@ def mount_public_utilities(app, *, origin, brand, contact, static, pages):
                         '<p>Reports describe the data observed at the stated time. Sources can omit records, change, or be unavailable. Confirm important findings with the relevant registry, mail administrator, or site operator before acting on them.</p>'
                         f'<p>Contact <a href="mailto:{escape(contact)}">{escape(contact)}</a> with questions about these tools.</p></article>')
 
-    @router.get("/privacy")
+    @router.api_route("/privacy", methods=["GET", "HEAD"])
     def privacy():
         return document("/privacy", "Free tool privacy", f"What {brand} processes for free tool requests.",
                         '<article class="policy"><h1>Free tool privacy</h1>'
@@ -219,7 +219,7 @@ def mount_public_utilities(app, *, origin, brand, contact, static, pages):
             except ValueError as error:
                 raise HTTPException(400, detail=str(error)) from None
 
-        router.add_api_route(path, show, methods=["GET"])
+        router.add_api_route(path, show, methods=["GET", "HEAD"])
         router.add_api_route(endpoint, lookup, methods=["POST"])
 
     for path, item in pages.items():

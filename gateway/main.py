@@ -202,6 +202,29 @@ async def meter_mw(request, call_next):
         resp.headers["X-BW-Tier"] = tier
     return resp
 
+_PUBLIC_HOST = "identity-breach-response.org"
+_PUBLIC_HTML_PATHS = {"/", "/docs", "/bundle", "/dmarc-checker", "/terms", "/privacy"}
+
+
+@app.middleware("http")
+async def canonical_public_pages(request: Request, call_next):
+    host = request.headers.get("host", "").partition(":")[0].lower().rstrip(".")
+    path = request.scope["path"]
+    canonical_path = path[:-1] if len(path) > 2 and path.endswith("/") else path
+    if (
+        request.method in {"GET", "HEAD"}
+        and host in {_PUBLIC_HOST, f"www.{_PUBLIC_HOST}"}
+        and canonical_path in _PUBLIC_HTML_PATHS
+        and (request.scope["scheme"] != "https" or host != _PUBLIC_HOST or path != canonical_path)
+    ):
+        query = request.scope["query_string"].decode("latin-1")
+        target = f"https://{_PUBLIC_HOST}{canonical_path}"
+        if query:
+            target += f"?{query}"
+        return RedirectResponse(target, status_code=308, headers={"Cache-Control": "no-store"})
+    return await call_next(request)
+
+
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
 
 def _selfserve_ip_guard(request, conn_):
@@ -621,7 +644,7 @@ async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(aut
 
 
 
-@app.get("/bundle", response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/bundle", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 def bundle_page():
     return (STATIC / "bundle.html").read_text()
 
@@ -633,9 +656,10 @@ async def checkout_bundle():
 # --------------------------- landing --------------------------------------
 STATIC = BASE_DIR / "static"
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 def home(): return (STATIC / "bw_home.html").read_text()
 
+@app.head("/docs", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/docs", response_class=HTMLResponse)
 def docs(): return (STATIC / "bw_docs.html").read_text()
 

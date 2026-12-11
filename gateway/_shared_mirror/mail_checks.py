@@ -124,6 +124,20 @@ def dmarc(domain, query):
                     nonexistent_policy=policy.get("np") if policy.get("np") in POLICIES else None)
 
 
+def caa(name, answers):
+    if answers is None:
+        return evidence(name, "unknown", [], "The resolver could not confirm CAA at this name.")
+    if not answers:
+        return evidence(name, "absent", [], "No CAA was observed at this name. A parent policy may apply.")
+    for record in answers:
+        fields = record.split(None, 2)
+        if (len(fields) != 3 or not re.fullmatch(r"[0-9]{1,3}", fields[0]) or int(fields[0]) > 255
+                or not re.fullmatch(r"[A-Za-z0-9]{1,255}", fields[1])
+                or not re.fullmatch(r'"(?:[^"\\]|\\.)*"|[^"\s]+', fields[2])):
+            return evidence(name, "invalid", answers, "The resolver returned malformed CAA record data.")
+    return evidence(name, "present", answers, "CAA records were observed at this name.")
+
+
 def recommend(checks):
     policy = checks["dmarc"]
     if policy["status"] == "unknown":
@@ -147,10 +161,11 @@ async def mail_observation(domain, selector, query):
             return None
         return await asyncio.to_thread(query, name, kind)
 
-    dmarc_result, spf_answers, mx_answers, dkim_answers = await asyncio.gather(
-        asyncio.to_thread(dmarc, domain, query), lookup(domain, 'TXT'), lookup(domain, 'MX'), lookup(dkim_name, 'TXT'))
+    dmarc_result, spf_answers, mx_answers, dkim_answers, caa_answers = await asyncio.gather(
+        asyncio.to_thread(dmarc, domain, query), lookup(domain, 'TXT'), lookup(domain, 'MX'),
+        lookup(dkim_name, 'TXT'), lookup(domain, 'CAA'))
     checks = {"dmarc": dmarc_result, "spf": spf(domain, spf_answers), "mx": mx(domain, mx_answers),
-              "dkim": dkim(dkim_name, dkim_answers)}
+              "dkim": dkim(dkim_name, dkim_answers), "caa": caa(domain, caa_answers)}
     return {"domain":domain, "selector":selector, "source":"Cloudflare public DNS", "observed_at":utc_now(),
             "checks":checks, "recommendation":recommend(checks),
             "limits":["Public DNS configuration only.", "Parent policy is a published DNS observation.",

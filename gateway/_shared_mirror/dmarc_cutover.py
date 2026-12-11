@@ -230,21 +230,35 @@ def _changes(before, after):
 
 
 def compare(zone, cutover, documents, authorization):
+    result, _ = compare_with_receivers(zone, cutover, documents, authorization)
+    return result
+
+
+def _empty_comparison():
+    return {"coverage": "single_declared_receiver", "minimum_messages_per_window": MIN_MESSAGES,
+            "same_declared_receiver": None, "before": None, "after": None, "changes": None,
+            "reasons": [], "status": "inconclusive"}
+
+
+def compare_with_receivers(zone, cutover, documents, authorization):
     observed = utc_now()
-    result = {
-        "receipt_version": 1, "zone": zone, "cutover_utc": _iso(cutover), "observed_utc": observed,
-        "authorization": authorization, "provenance": "caller_supplied", "coverage": "single_declared_receiver",
-        "minimum_messages_per_window": MIN_MESSAGES, "same_declared_receiver": None,
-        "before": None, "after": None, "changes": None, "reasons": [], "status": "inconclusive",
-    }
+    receipt = {"receipt_version": 1, "zone": zone, "cutover_utc": _iso(cutover), "observed_utc": observed,
+               "authorization": authorization, "provenance": "caller_supplied"}
     if authorization["status"] != "verified":
+        result = {**receipt, **_empty_comparison()}
         if authorization["status"] == "unknown":
             result["reasons"] = ["zone_proof_unavailable"]
         else:
             result["status"] = "authorization_required"
             result["reasons"] = ["zone_not_verified"]
-        return result
+        return result, frozenset()
 
+    result, receivers = _compare_reports(zone, cutover, documents, observed)
+    return {**receipt, **result}, receivers
+
+
+def _compare_reports(zone, cutover, documents, observed):
+    result = _empty_comparison()
     parsed = {}
     for side, xml in zip(("before", "after"), documents):
         if xml is None:
@@ -269,4 +283,4 @@ def compare(zone, cutover, documents, authorization):
         if not result["reasons"]:
             result["status"] = "comparable"
             result["changes"] = _changes(before, after)
-    return result
+    return result, frozenset(report.receiver for report in parsed.values())

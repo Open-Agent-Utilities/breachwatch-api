@@ -34,6 +34,7 @@ from http.client import HTTPException as HTTPClientError
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -64,7 +65,17 @@ BREACH_WORDS = re.compile(
     r"\b(breach|leak|leaked|ransomware|hacked|hack|exposed|dump|credential|stolen|"
     r"data.?loss|phishing|malware|compromise[d]?|attack|incident|vulnerabilit)\w*", re.I)
 
-app = FastAPI(title="BreachWatch API", version="1.0.0", docs_url=None)
+app = FastAPI(title="BreachWatch API", version="1.0.0", docs_url=None, redoc_url=None)
+
+
+async def redoc_html(request: Request) -> HTMLResponse:
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    page = get_redoc_html(openapi_url=f"{root_path}{app.openapi_url}", title=f"{app.title} - ReDoc")
+    beacon = b'''<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>'''
+    return HTMLResponse(page.body.replace(b"</head>", beacon + b"\n</head>", 1))
+
+
+app.add_route("/redoc", redoc_html, include_in_schema=False)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
 

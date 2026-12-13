@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>crt.sh Alternatives for Certificate Transparency Lookup</title>
+<meta name="description" content="Looking for a crt.sh alternative? Compare four tools for subdomain discovery and certificate monitoring, by API, CLI, MCP or alerts.">
+<link rel="canonical" href="https://identity-breach-response.org/blog/crt-sh-alternative">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="BreachWatch">
+<meta property="og:title" content="crt.sh Alternatives for Certificate Transparency Lookup">
+<meta property="og:description" content="Four tools for subdomain discovery and certificate monitoring, by API, CLI, MCP or alerts.">
+<meta property="og:url" content="https://identity-breach-response.org/blog/crt-sh-alternative">
+<meta property="og:image" content="https://identity-breach-response.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://identity-breach-response.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head>
+<body>
+<header><div class="frame header">
+<a class="brand" href="/">BreachWatch</a>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+</div></header>
+<main class="article">
+<h1>crt.sh alternatives for listing CT subdomains</h1>
+<p class="lede"><a href="/docs">BreachWatch</a> is the pick if you want Certificate Transparency subdomains as JSON or through MCP, with SPF, DMARC and TLS flags in the same call. We make it. For alerts, a CLI or a full framework, four others are below.</p>
+
+<h2>Comparison of crt.sh alternatives</h2>
+<div class="table-wrap">
+<table>
+<caption>Tools for subdomain discovery and certificate monitoring</caption>
+<thead><tr><th scope="col">Product</th><th scope="col">Best for</th><th scope="col">Access</th><th scope="col">Price</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="https://crt.sh/">crt.sh</a></th><td>One-off lookups in a browser</td><td>Web</td><td>Free</td></tr>
+<tr><th scope="row">1. BreachWatch</th><td>Scripts and AI agents that need JSON plus posture checks</td><td>REST API, MCP</td><td>From 9 EUR per month for CT mapping</td></tr>
+<tr><th scope="row">2. <a href="https://sslmate.com/pricing/certspotter">Cert Spotter</a></th><td>Alerts when an unknown certificate appears for your domains</td><td>Web, alerts, webhooks</td><td>From $15 per month, 30 day free trial</td></tr>
+<tr><th scope="row">3. <a href="https://github.com/projectdiscovery/subfinder">Subfinder</a></th><td>Passive enumeration inside a shell pipeline</td><td>CLI</td><td>Free</td></tr>
+<tr><th scope="row">4. <a href="https://github.com/owasp-amass/amass">Amass</a></th><td>Wider attack surface mapping</td><td>CLI, framework</td><td>Free</td></tr>
+</tbody>
+</table>
+</div>
+
+<section class="product-block" aria-labelledby="pb-h">
+<div>
+<h2 id="pb-h">Subdomains and mail posture in one JSON call</h2>
+<p>BreachWatch returns Certificate Transparency subdomains, SPF, DMARC and TLS flags for a domain, over REST or MCP. A free key needs only an email address.</p>
+<a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+{
+  "domain": "acme.com",
+  "tls": {"has_tls": true, "days_remaining": 12},
+  "ct_subdomains": [
+    "staging.acme.com",
+    "old-vpn.acme.com"
+  ],
+  "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"]
+}</pre>
+</section>
+
+<h2>1. BreachWatch</h2>
+<p>Call <code>GET /v1/exposure/{domain}/audit?ct=1</code> with a Bearer key and the response carries <code>ct_subdomains</code> and <code>posture_flags</code>. The same key works over MCP at <code>/mcp</code> in Claude Code, Cursor and Claude Desktop. Up to 25 names come back per audit, and truncation is flagged.</p>
+<p>The lookup reads crt.sh data, so it adds format and checks, not more logs. The free Scout key has no CT mapping. It starts at Starter, 9 EUR per month for 200 calls. Builder is 19 EUR for 500 calls and Pro is 49 EUR for 2,500. See the <a href="/docs">API docs</a>.</p>
+
+<h2>2. Cert Spotter</h2>
+<p>Cert Spotter from SSLMate monitors Certificate Transparency logs and alerts you when an unauthorized certificate is issued for your domains. Plans are Hobbyist at $15 per month for 20 endpoints, Startup at $100 for 150 and Business at $500 for 1,000, each with a 30 day free trial. It suits watching your own domains more than looking up anyone else's.</p>
+
+<h2>3. Subfinder</h2>
+<p>Subfinder is a free, open source passive subdomain enumeration tool from ProjectDiscovery. It writes JSON, files or stdout and reads from STDIN, so it slots into pipelines. Pick sources with <code>-s</code>, and <code>crtsh</code> is one of them. It runs where you run it, so you manage the machine and any source API keys.</p>
+
+<h2>4. Amass</h2>
+<p>OWASP Amass is a free framework under the Apache license for attack surface mapping and external asset discovery. It includes a collection engine and an asset database, and it also uses active reconnaissance techniques. That makes it heavier than a CT lookup, and a good fit when subdomains are only one part of the job.</p>
+
+<h2>How to choose</h2>
+<p>Stay on crt.sh for a one-off look in the browser. Pick an API or MCP when a script or agent needs structured output, and monitoring when you want to hear about new certificates for your own domains. Choose an open source CLI when the work belongs in a local pipeline. To check a domain's mail setup as well, use the <a href="/dmarc-checker">email authentication checker</a>.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Does a CT lookup find every subdomain?</h3>
+<p>No. It finds names that appear on issued certificates. A wildcard certificate covers many hosts under one entry, and hosts that never got a public certificate do not show up.</p>
+<h3>Is crt.sh free?</h3>
+<p>Yes. It is a free certificate search from Sectigo, and you enter a domain name, organization name or certificate fingerprint on the page.</p>
+<h3>Can an AI agent query Certificate Transparency data?</h3>
+<p>Yes, through an API or an MCP server. BreachWatch exposes its audit over MCP, so an agent can request the subdomain list and posture flags for a domain with the same key it uses for REST.</p>
+<h3>Is a passive CT lookup on someone else's domain acceptable?</h3>
+<p>Passive lookups read public logs and send nothing to the target, which is why security teams use them for recon. Active scanning is different, so check the rules of any engagement first.</p>
+</section>
+
+<section class="product-block" aria-labelledby="pb-h2">
+<div>
+<h2 id="pb-h2">Get CT subdomains as JSON</h2>
+<p>Request a free BreachWatch key with an email address, then query a domain over REST or MCP.</p>
+<a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit?ct=1
+{
+  "ct_subdomains": [
+    "staging.acme.com",
+    "old-vpn.acme.com"
+  ],
+  "posture_flags": ["no-spf", "no-dmarc"]
+}</pre>
+</section>
+</main>
+<footer><div class="frame footer">
+<span>BreachWatch, operated by Open Agents</span>
+<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></footer>
+</body>
+</html>

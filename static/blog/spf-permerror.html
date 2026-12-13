@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPF PermError: Causes and Fixes</title>
+<meta name="description" content="SPF PermError means your record cannot be evaluated. Find the cause (duplicate records, syntax error, over 10 lookups) and fix it step by step.">
+<link rel="canonical" href="https://identity-breach-response.org/blog/spf-permerror">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="BreachWatch">
+<meta property="og:title" content="SPF PermError: Causes and Fixes">
+<meta property="og:description" content="What an SPF PermError means, the five causes, and a corrected record for each.">
+<meta property="og:url" content="https://identity-breach-response.org/blog/spf-permerror">
+<meta property="og:image" content="https://identity-breach-response.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://identity-breach-response.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head>
+<body>
+<header><div class="frame header">
+<a class="brand" href="/">BreachWatch</a>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+</div></header>
+<main class="article">
+<h1>SPF PermError: causes and how to fix them</h1>
+<p class="lede">An SPF PermError is a permanent error: the receiving server could not evaluate your SPF record, so SPF is neither pass nor fail and retrying will not help. The usual causes are a duplicate record, a syntax error, too many DNS lookups (for some receivers, more than 2 void lookups) or an include that points nowhere.</p>
+
+<h2>What an SPF PermError means</h2>
+<p>In <a href="https://datatracker.ietf.org/doc/html/rfc7208#section-8.7">RFC 7208</a>, <code>permerror</code> means the domain's published records could not be correctly interpreted. It shows up as <code>spf=permerror</code> in message headers and in DMARC reports. It differs from a temporary error, which comes from a DNS failure that may clear on its own.</p>
+<p>Because the receiver cannot tell whether the sending server is authorized, what happens to the message depends on that receiver's policy. Fix the record rather than wait.</p>
+
+<h2>Find the cause</h2>
+<p>Work down this table. The first two rows are the most common and take a minute to check.</p>
+<div class="table-wrap">
+<table>
+<caption>SPF PermError causes and fixes</caption>
+<thead><tr><th scope="col">Cause</th><th scope="col">What you see</th><th scope="col">Fix</th></tr></thead>
+<tbody>
+<tr><th scope="row">Multiple SPF records</th><td>Two or more TXT records starting with <code>v=spf1</code> on the same name</td><td>Merge them into one record</td></tr>
+<tr><th scope="row">Syntax error</th><td>An unknown mechanism, a space after a colon, an invalid IP or prefix length</td><td>Correct or remove the term</td></tr>
+<tr><th scope="row">More than 10 lookups</th><td>Many <code>include</code>, <code>a</code>, <code>mx</code>, <code>exists</code> or <code>redirect</code> terms, counting nested ones</td><td>Remove unused includes, use <code>ip4</code> and <code>ip6</code> instead</td></tr>
+<tr><th scope="row">More than 2 void lookups</th><td>Terms whose DNS lookup returns no data or no such name. Many receivers return permerror past 2</td><td>Delete terms that point at names that no longer exist</td></tr>
+<tr><th scope="row">Include or redirect to a domain with no SPF record</th><td>An <code>include:</code> or <code>redirect=</code> naming a domain that publishes no <code>v=spf1</code> record</td><td>Fix the domain name or remove the term</td></tr>
+</tbody>
+</table>
+</div>
+
+<section class="product-block" aria-labelledby="pb-h">
+<div>
+<h2 id="pb-h">Check SPF on any domain in one call</h2>
+<p>BreachWatch audits a domain's mail setup, including whether an SPF record is present, over REST or MCP. A free key needs only an email address.</p>
+<a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+{
+  "domain": "acme.com",
+  "mx": ["10 mail.acme.com"],
+  "spf_present": false,
+  "dmarc_record": [],
+  "tls": {"has_tls": true, "days_remaining": 12, "expiring_soon": true},
+  "ct_subdomains": ["staging.acme.com", "old-vpn.acme.com"],
+  "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"],
+  "notes": ["inbound spoofing of your domain is possible", ...]
+}</pre>
+</section>
+
+<h2>Multiple SPF records</h2>
+<p>A domain may publish only one SPF record. <a href="https://datatracker.ietf.org/doc/html/rfc7208#section-4.5">RFC 7208 section 4.5</a> says that if more than one record is found, the result is permerror. This usually happens when a second mail service tells you to "add this TXT record" and you add it beside the first.</p>
+<p>List the TXT records on the name and count the ones that start with <code>v=spf1</code>, for example with <code>dig +short TXT example.com</code>. Then merge the terms into one record.</p>
+<pre>Before (two records, PermError)
+example.com.  TXT  "v=spf1 ip4:192.0.2.0/24 -all"
+example.com.  TXT  "v=spf1 include:_spf.mail.example.net ~all"
+
+After (one record)
+example.com.  TXT  "v=spf1 ip4:192.0.2.0/24 include:_spf.mail.example.net -all"</pre>
+<p>Keep a single <code>all</code> at the end and pick the qualifier you want: <code>-all</code> to reject unlisted senders, <code>~all</code> to soft fail them.</p>
+
+<h2>Syntax errors</h2>
+<p>A term the receiver does not recognize makes the whole record unreadable. Typos in the mechanism name, a space after the colon and a prefix length out of range are the usual ones.</p>
+<pre>Broken: v=spf1 includes:_spf.mail.example.net -all
+Fixed:  v=spf1 include:_spf.mail.example.net -all
+
+Broken: v=spf1 ip4: 192.0.2.0/24 -all
+Fixed:  v=spf1 ip4:192.0.2.0/24 -all
+
+Broken: v=spf1 ip4:192.0.2.0/33 -all
+Fixed:  v=spf1 ip4:192.0.2.0/24 -all</pre>
+<p>Retype the record in your DNS panel instead of pasting it from a document, which can add smart quotes or line breaks. A record that does not begin with <code>v=spf1</code> is not an SPF record at all.</p>
+
+<h2>Too many DNS lookups</h2>
+<p><a href="https://datatracker.ietf.org/doc/html/rfc7208#section-4.6.4">RFC 7208 section 4.6.4</a> allows at most 10 terms that trigger DNS queries. These count: <code>include</code>, <code>a</code>, <code>mx</code>, <code>ptr</code>, <code>exists</code> and the <code>redirect</code> modifier. These do not: <code>ip4</code>, <code>ip6</code> and <code>all</code>.</p>
+<p>Lookups inside an included record count too. Round numbers: 4 includes, 2 <code>mx</code>, 1 <code>a</code> and 1 <code>exists</code> make 8. Add 3 more includes and the total is 11, which is a PermError.</p>
+<pre>Before (11 lookups)
+v=spf1 include:a.example.net include:b.example.net include:c.example.net
+include:d.example.net include:e.example.net include:f.example.net
+include:g.example.net include:h.example.net mx a exists:%{i}.rbl.example.net -all
+
+After (unused includes removed, one provider's stable range listed directly)
+v=spf1 include:a.example.net include:b.example.net ip4:192.0.2.0/24 mx -all</pre>
+<p>To get under the limit, drop includes for services you no longer send from, replace stable addresses with <code>ip4</code> or <code>ip6</code>, and remove <code>ptr</code>, which the RFC says not to use. Addresses you copy into <code>ip4</code> will not follow the provider if it changes them, so check the provider's documentation first.</p>
+
+<h2>Void lookups</h2>
+<p>A void lookup is a DNS query that returns no records or a non-existent name. <a href="https://datatracker.ietf.org/doc/html/rfc7208#section-4.6.4">Section 4.6.4</a> says implementations SHOULD limit them to 2 and MAY return permerror when that is exceeded, and many receivers do, so a third void lookup can produce a PermError. They come from terms that point at old hostnames after the host was deleted.</p>
+<pre>Broken (three void lookups)
+example.com.  TXT  "v=spf1 a:old1.example.com a:old2.example.com mx:old3.example.com ip4:192.0.2.0/24 -all"
+
+Fixed (dead terms removed)
+example.com.  TXT  "v=spf1 ip4:192.0.2.0/24 -all"</pre>
+<p>Query each hostname named in the record. Delete the terms that return nothing, or point them at the current hostname.</p>
+
+<h2>Include or redirect to a domain with no SPF record</h2>
+<p>An <code>include</code> whose target publishes no SPF record is a permerror outright, per <a href="https://datatracker.ietf.org/doc/html/rfc7208#section-5">section 5</a>, and so is a <code>redirect</code> to such a domain. Usually the name is mistyped, or the provider changed it.</p>
+<pre>Broken (nospf.example.com has no v=spf1 record)
+example.com.  TXT  "v=spf1 include:nospf.example.com -all"
+
+Fixed
+example.com.  TXT  "v=spf1 include:_spf.mail.example.net -all"</pre>
+<p>Query the target yourself. If it returns no <code>v=spf1</code> TXT record, correct the name from the provider's current setup page or remove the term.</p>
+
+<h2>Check and verify the fix</h2>
+<ol>
+<li>Run the free <a href="/dmarc-checker">email authentication checker</a> on the domain and read the SPF result.</li>
+<li>For scripts and agents, call <code>GET /v1/exposure/{domain}/audit</code> with a Bearer key. The response carries <code>spf_present</code> and <code>posture_flags</code>. It reports whether an SPF record is present, not how many lookups it uses, so count lookups yourself using the section above.</li>
+<li>After publishing, confirm the new TXT value with the DNS propagation check (<code>bw_dns_propagation</code> over MCP, or <code>POST /v1/dns/propagation</code>). It compares the exact TXT text across public resolvers and authoritative servers. See the <a href="/docs">API docs</a>.</li>
+</ol>
+<p>These results are sampled observations at a stated time. They do not prove that mail reaches an inbox.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>What is the difference between SPF PermError and TempError?</h3>
+<p>TempError is a transient problem, usually a DNS timeout, and the same message may pass on a later attempt. PermError is a fault in the published records, so every check fails until you change them.</p>
+<h3>Does a PermError send my mail to spam?</h3>
+<p>It can. The RFC leaves the handling to the receiver, so some accept the message, some score it down and some reject it. Treat it as a failed authentication either way.</p>
+<h3>How long until the fix takes effect?</h3>
+<p>Receivers may keep the old record until its TTL runs out. Check the TTL on the TXT record before you edit it, and expect the change to be visible everywhere after that time.</p>
+<h3>Does a subdomain need its own SPF record?</h3>
+<p>Yes, if it sends mail. SPF is looked up on the exact domain in the sending address, and a record on the parent is not inherited by the subdomain.</p>
+</section>
+
+<section class="product-block" aria-labelledby="pb-h2">
+<div>
+<h2 id="pb-h2">Audit a domain's mail setup</h2>
+<p>Request a free BreachWatch key with an email address, no card, and audit a domain once a day on the Scout plan.</p>
+<a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+{
+  "domain": "acme.com",
+  "mx": ["10 mail.acme.com"],
+  "spf_present": false,
+  "dmarc_record": [],
+  "tls": {"has_tls": true, "days_remaining": 12, "expiring_soon": true},
+  "ct_subdomains": ["staging.acme.com", "old-vpn.acme.com"],
+  "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"],
+  "notes": ["inbound spoofing of your domain is possible", ...]
+}</pre>
+</section>
+</main>
+<footer><div class="frame footer">
+<span>BreachWatch, operated by Open Agents</span>
+<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></footer>
+</body>
+</html>

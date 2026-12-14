@@ -62,7 +62,6 @@
   "spf_present": false,
   "dmarc_record": [],
   "tls": {"has_tls": true, "days_remaining": 12, "expiring_soon": true},
-  "ct_subdomains": ["staging.acme.com", "old-vpn.acme.com"],
   "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"],
   "notes": ["inbound spoofing of your domain is possible", ...]
 }</pre>
@@ -99,9 +98,9 @@ v=spf1 include:a.example.net include:b.example.net include:c.example.net
 include:d.example.net include:e.example.net include:f.example.net
 include:g.example.net include:h.example.net mx a exists:%{i}.rbl.example.net -all
 
-After (unused includes removed, one provider's stable range listed directly)
+After (unused includes, a and exists removed, one provider's stable range listed directly)
 v=spf1 include:a.example.net include:b.example.net ip4:192.0.2.0/24 mx -all</pre>
-<p>To get under the limit, drop includes for services you no longer send from, replace stable addresses with <code>ip4</code> or <code>ip6</code>, and remove <code>ptr</code>, which the RFC says not to use. Addresses you copy into <code>ip4</code> will not follow the provider if it changes them, so check the provider's documentation first.</p>
+<p>To get under the limit, drop includes for services you no longer send from, replace stable addresses with <code>ip4</code> or <code>ip6</code>, and remove <code>ptr</code>, which the RFC says not to use. Addresses you copy into <code>ip4</code> will not follow the provider if it changes them, so check the provider's documentation first. Before you drop any term, use your DMARC reports to confirm that no mail still depends on it. The <code>a</code> term, for example, often covers mail sent by your own web server.</p>
 
 <h2>Void lookups</h2>
 <p>A void lookup is a DNS query that returns no records or a non-existent name. <a href="https://datatracker.ietf.org/doc/html/rfc7208#section-4.6.4">Section 4.6.4</a> says implementations SHOULD limit them to 2 and MAY return permerror when that is exceeded, and many receivers do, so a third void lookup can produce a PermError. They come from terms that point at old hostnames after the host was deleted.</p>
@@ -138,7 +137,7 @@ example.com.  TXT  "v=spf1 include:_spf.mail.example.net -all"</pre>
 <h3>How long until the fix takes effect?</h3>
 <p>Receivers may keep the old record until its TTL runs out. Check the TTL on the TXT record before you edit it, and expect the change to be visible everywhere after that time.</p>
 <h3>Does a subdomain need its own SPF record?</h3>
-<p>Yes, if it sends mail. SPF is looked up on the exact domain in the sending address, and a record on the parent is not inherited by the subdomain.</p>
+<p>Yes, if it sends mail. SPF is looked up on the exact domain in the envelope sender (the Return-Path), which can differ from the From address people see, and a record on the parent is not inherited by the subdomain.</p>
 </section>
 
 <section class="product-block" aria-labelledby="pb-h2">
@@ -154,7 +153,6 @@ example.com.  TXT  "v=spf1 include:_spf.mail.example.net -all"</pre>
   "spf_present": false,
   "dmarc_record": [],
   "tls": {"has_tls": true, "days_remaining": 12, "expiring_soon": true},
-  "ct_subdomains": ["staging.acme.com", "old-vpn.acme.com"],
   "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"],
   "notes": ["inbound spoofing of your domain is possible", ...]
 }</pre>

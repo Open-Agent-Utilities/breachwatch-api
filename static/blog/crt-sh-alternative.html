@@ -47,10 +47,10 @@
 <section class="product-block" aria-labelledby="pb-h">
 <div>
 <h2 id="pb-h">Subdomains and mail posture in one JSON call</h2>
-<p>BreachWatch returns Certificate Transparency subdomains, SPF, DMARC and TLS flags for a domain, over REST or MCP. A free key needs only an email address.</p>
+<p>BreachWatch returns Certificate Transparency subdomains, SPF, DMARC and TLS flags for a domain, over REST or MCP. Subdomain mapping starts on the Starter plan. A free key covers the SPF, DMARC and TLS checks.</p>
 <a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
 </div>
-<pre>GET /v1/exposure/acme.com/audit
+<pre>GET /v1/exposure/acme.com/audit?ct=1
 {
   "domain": "acme.com",
   "tls": {"has_tls": true, "days_remaining": 12},
@@ -93,7 +93,7 @@
 <section class="product-block" aria-labelledby="pb-h2">
 <div>
 <h2 id="pb-h2">Get CT subdomains as JSON</h2>
-<p>Request a free BreachWatch key with an email address, then query a domain over REST or MCP.</p>
+<p>Query a domain over REST or MCP with a Starter key or above. The free key covers the SPF, DMARC and TLS checks only.</p>
 <a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
 </div>
 <pre>GET /v1/exposure/acme.com/audit?ct=1

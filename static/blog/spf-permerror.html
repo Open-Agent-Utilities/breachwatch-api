@@ -77,6 +77,7 @@ example.com.  TXT  "v=spf1 include:_spf.mail.example.net ~all"
 After (one record)
 example.com.  TXT  "v=spf1 ip4:192.0.2.0/24 include:_spf.mail.example.net -all"</pre>
 <p>Keep a single <code>all</code> at the end and pick the qualifier you want: <code>-all</code> to reject unlisted senders, <code>~all</code> to soft fail them.</p>
+<p>If you send mail through Google Workspace, the <a href="/blog/google-spf-record">Google SPF record guide</a> shows how to add Google to an existing policy and check the result in Gmail.</p>
 
 <h2>Syntax errors</h2>
 <p>A term the receiver does not recognize makes the whole record unreadable. Typos in the mechanism name, a space after the colon and a prefix length out of range are the usual ones.</p>

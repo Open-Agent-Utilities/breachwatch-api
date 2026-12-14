@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Google SPF record for Google Workspace</title>
+<meta name="description" content="Copy the Google SPF record for Google Workspace, add it to your domain’s DNS, keep other senders authorized and check the published TXT value.">
+<link rel="canonical" href="https://identity-breach-response.org/blog/google-spf-record">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="BreachWatch">
+<meta property="og:title" content="Google SPF record for Google Workspace">
+<meta property="og:description" content="Copy the Google SPF record for Google Workspace, add it to your domain’s DNS, keep other senders authorized and check the published TXT value.">
+<meta property="og:url" content="https://identity-breach-response.org/blog/google-spf-record">
+<meta property="og:image" content="https://identity-breach-response.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://identity-breach-response.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head>
+<body>
+<header><div class="frame header">
+<a class="brand" href="/">BreachWatch</a>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+</div></header>
+<main class="article">
+<h1>Google SPF record for Google Workspace</h1>
+<p class="lede">If you send mail only through Google Workspace, use this Google SPF record as your domain’s DNS TXT value.</p>
+<p><code>v=spf1 include:_spf.google.com ~all</code></p>
+<p>If you already have an SPF record, update it instead of adding a second one.</p>
+
+<h2>How to add an SPF record for Google Workspace</h2>
+<p>Sender Policy Framework (SPF) lets a receiving mail server check whether the sending server’s IP address is authorized to send mail for the envelope sender’s domain. The <code>include:_spf.google.com</code> part tells the receiver to check Google’s SPF policy for that address.</p>
+<ol>
+<li><strong>Check the domain first.</strong> Open the <a href="/dmarc-checker">BreachWatch email authentication checker</a>. Enter your sending domain, such as <code>example.com</code>, under <strong>Domain name</strong>. Leave the DKIM selector blank, select <strong>Check email records</strong> and read the SPF result.</li>
+<li><strong>List your senders.</strong> Check how your website sends contact form replies, order confirmations and password resets. If those messages go through a separate mail service, find out which domain it uses for the envelope sender and what SPF entry it requires.</li>
+<li><strong>Open DNS management at your domain host.</strong> Find the TXT records for the sending domain. Copy each value that begins with <code>v=spf1</code> followed by a space or the end of the value before editing. Leave unrelated TXT records, such as domain verification codes, alone.</li>
+<li><strong>Set the type and host.</strong> Edit the existing SPF entry or create a <strong>TXT</strong> record if there isn’t one. For the root domain, enter <code>@</code> in <strong>Host</strong> or <strong>Name</strong> if your provider uses that symbol for the root.</li>
+<li><strong>Enter the complete value.</strong> For a new <a href="https://knowledge.workspace.google.com/admin/security/set-up-spf">Google-only record</a>, paste the line above into <strong>Value</strong>. The example below adds Google Workspace to a record that already authorizes another mail service.
+<pre>Before (one mail service)
+v=spf1 include:_spf.mail.example.net ~all
+
+After (Google Workspace added)
+v=spf1 include:_spf.google.com include:_spf.mail.example.net ~all</pre>
+<p>Use the <code>include:</code> value your own sender supplies. Add <code>include:_spf.google.com</code> once before <code>all</code>, keeping its qualifier. Without <code>all</code>, add it before <code>redirect=</code> or at the end if neither is present.</p>
+<p>If the same domain already has multiple SPF records, <a href="https://knowledge.workspace.google.com/admin/security/troubleshoot-spf-issues">combine all authorized senders into one SPF record</a>.</p>
+<p>Amazon SES normally uses its own envelope sender domain. If you configure a <a href="https://docs.aws.amazon.com/ses/latest/dg/mail-from.html">custom MAIL FROM subdomain</a> in SES, publish the SPF TXT and MX records supplied by Amazon at that subdomain.</p></li>
+<li><strong>Review and save.</strong> Check that the value begins with a single <code>v=spf1</code> and that spaces separate the entries. Use quotation marks only if your DNS host requires them. Before saving, check that the combined policy stays within 10 DNS-querying terms, including nested lookups. Exceeding the limit causes an <a href="/blog/spf-permerror">SPF PermError</a>. Resolve any excess first. Then save the combined TXT record and remove any duplicate SPF records for that domain before verification.</li>
+</ol>
+
+<section class="product-block" aria-labelledby="pb-h">
+<div>
+<h2 id="pb-h">Check a domain’s email and TLS settings</h2>
+<p>BreachWatch checks public DNS records and TLS certificates in one exposure audit. See whether SPF and DMARC records are present and how long your certificate is valid.</p>
+<a class="cta" href="/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+Selected fields from the response's data object
+{
+  "domain": "acme.com",
+  "mx": ["10 mail.acme.com"],
+  "spf_present": false,
+  "dmarc_record": [],
+  "tls": {
+    "has_tls": true,
+    "days_remaining": 12,
+    "expiring_soon": true
+  }
+}</pre>
+</section>
+
+<h2>How to check your Google SPF record</h2>
+<h3>Check the published TXT value</h3>
+<p>In the same checker tab, select <strong>Retest DNS</strong>. If you reopened the <a href="/dmarc-checker">checker</a>, enter the domain and select <strong>Check email records</strong>. Under <strong>Results</strong>, compare the SPF TXT value shown with the one you saved. If the record is missing, double-check the host name you edited.</p>
+<p>To compare DNS servers, use the <a href="/docs#dns-propagation">DNS propagation check</a> in <a href="/">BreachWatch</a>. Set <code>name</code> to the sending domain, <code>type</code> to <code>TXT</code> and <code>expected</code> to the complete saved SPF value.</p>
+<p>Compare each sampled server’s answer with your saved policy. If the authoritative servers show the new record but a recursive resolver like Google Public DNS or Cloudflare still returns the old one, check again after its cache time (TTL) expires. An unknown result means the check couldn’t verify that server’s reply.</p>
+
+<h3>Check a message in Gmail</h3>
+<p><a href="https://knowledge.workspace.google.com/admin/security/troubleshoot-spf-issues">Google’s troubleshooting guide</a> says SPF authentication can take up to 48 hours to start working. Test each sending service separately so you can tell which one needs attention.</p>
+<ol>
+<li>Send a fresh message directly to a Gmail address. Forwarding can change which server Gmail checks.</li>
+<li>Open the received message in Gmail in a browser. Beside <strong>Reply</strong>, click <strong>More</strong> and choose <a href="https://support.google.com/mail/answer/29436">Show original</a>.</li>
+<li>Find Gmail's own <code>Authentication-Results</code> header, which typically begins with <code>Authentication-Results: mx.google.com</code>. In that header, look for <code>spf=pass</code> and check that the domain in <code>smtp.mailfrom</code> matches the envelope sender domain you updated.</li>
+</ol>
+<p>A matching DNS answer tells you what that server published or cached. A pass means Gmail accepted the sending IP as authorized for that message’s envelope domain. Neither result predicts inbox placement.</p>
+
+<h2>Set up DKIM and DMARC after SPF</h2>
+<p>Under <a href="https://knowledge.workspace.google.com/admin/security/set-up-spf">Google’s authentication requirements</a>, all senders to personal Gmail accounts must set up SPF or DKIM. Google considers you a <a href="https://support.google.com/mail/answer/14229414">bulk sender</a> if your primary domain and its subdomains together send close to 5,000 messages or more to personal Gmail accounts within 24 hours. Bulk senders must set up SPF, DKIM and DMARC.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Do I add the SPF record in the Google Admin console?</h3>
+<p>No. You make the change with the provider that hosts your DNS. If you bought your domain through a Google partner during Workspace signup, the provider may already have set up SPF.</p>
+<h3>What does ~all mean in Google’s SPF record?</h3>
+<p>If no earlier entry matches the sending IP, <code>~all</code> returns a softfail. This signals that the sender is probably unauthorized. The <a href="https://www.rfc-editor.org/rfc/rfc7208.html">SPF standard</a> advises receivers against rejecting a message solely on that result.</p>
+<h3>Does a sending subdomain need its own SPF record?</h3>
+<p>Yes. If the envelope sender is <code>orders@news.example.com</code>, the receiver checks <code>news.example.com</code> for SPF. The record at <code>example.com</code> doesn’t apply, even if the visible From address uses that domain.</p>
+</section>
+
+<section class="product-block" aria-labelledby="pb-h2">
+<div>
+<h2 id="pb-h2">Audit your domain with BreachWatch</h2>
+<p>Use the REST API or MCP to find missing mail records and expiring TLS certificates. The audit includes plain-language notes about your domain.</p>
+<a class="cta" href="/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+Selected fields from the response's data object
+{
+  "domain": "acme.com",
+  "posture_flags": [
+    "no-spf",
+    "no-dmarc",
+    "tls-expiring"
+  ]
+}</pre>
+</section>
+</main>
+<footer><div class="frame footer">
+<span>BreachWatch, operated by Open Agents</span>
+<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></footer>
+</body>
+</html>

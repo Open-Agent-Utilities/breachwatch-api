@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Which MX record priority comes first, 0 or 10?</title>
+<meta name="description" content="MX record priority determines which mail server gets tried first. Learn how 0 and 10 compare, what equal values mean and how to check your domain.">
+<link rel="canonical" href="https://identity-breach-response.org/blog/mx-record-priority">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="BreachWatch">
+<meta property="og:title" content="Which MX record priority comes first, 0 or 10?">
+<meta property="og:description" content="MX record priority determines which mail server gets tried first. Learn how 0 and 10 compare, what equal values mean and how to check your domain.">
+<meta property="og:url" content="https://identity-breach-response.org/blog/mx-record-priority">
+<meta property="og:image" content="https://identity-breach-response.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://identity-breach-response.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head>
+<body>
+<header><div class="frame header">
+<a class="brand" href="/">BreachWatch</a>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+</div></header>
+<main class="article">
+<h1>Which MX record priority comes first, 0 or 10?</h1>
+<p class="lede">MX record priority tells sending mail servers which exchange to try first. <strong>A priority of 0 comes before 10.</strong> If you have just one MX record pointing to a mail server, either value puts it first.</p>
+
+<h2>How MX record priority works</h2>
+<p>A mail exchange (MX) record in DNS names a server that receives email for a domain. In this zone file example, mail for <code>example.com</code> goes to <code>old.example.com</code> first.</p>
+<pre>example.com. MX  0 old.example.com.
+example.com. MX 10 mail.example.com.</pre>
+<p>Read each line from left to right. The owner, <code>example.com.</code>, is the domain after the @ in the recipient's address. <code>MX</code> is the record type.</p>
+<p>The <a href="https://www.rfc-editor.org/rfc/rfc1035.html#section-3.3.9">MX record format</a> puts the preference number next, followed by the exchange hostname. The lowest number has the highest priority. The final dot marks the end of a complete domain name in a zone file.</p>
+<p>If the sender can't connect to <code>old.example.com</code>, it can try <code>mail.example.com</code> as a backup. Changing 10 to 100 would leave the order unchanged. The gap between the numbers doesn't tell the sender how long to wait.</p>
+<p><strong>Two MX records can have the same priority.</strong> Give both servers a preference of 10 and either can be first. The <a href="https://www.rfc-editor.org/rfc/rfc5321.html#section-5.1">SMTP routing rules</a> require senders to randomize the order when there's no clear reason to favor one server. That won't guarantee an even split of messages.</p>
+
+<section class="product-block" aria-labelledby="pb-h">
+<div>
+<h2 id="pb-h">Check your domain's email records</h2>
+<p>The <a href="/dmarc-checker">BreachWatch email authentication checker</a> looks up MX, SPF and DMARC records without a sign-in.</p>
+<p>The audit API requires a BreachWatch key. The sample shows selected fields from the response's <code>data</code> object.</p>
+<a class="cta" href="/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+
+Sample response excerpt
+{
+  "domain": "acme.com",
+  "mx": ["10 mail.acme.com"],
+  "spf_present": false,
+  "dmarc_record": []
+}</pre>
+</section>
+
+<h2>How to check your MX record priority</h2>
+<ol>
+<li>Open the <a href="/dmarc-checker">email authentication checker</a>. In <strong>Domain name</strong>, enter the part after the @ sign. For <code>team@example.com</code>, enter <code>example.com</code>.</li>
+<li>Leave the optional <strong>DKIM selector</strong> blank and choose <strong>Check email records</strong>.</li>
+<li>In <strong>Results</strong>, find the MX records. If the checker shows 10 records, download the JSON and check <code>checks.mx.records_truncated</code>. If it's <code>true</code>, get the complete MX answer from your DNS provider before comparing priorities.</li>
+<li>In the complete set, find the lowest preference number. Check that the hostnames with that number match the servers you expect to receive mail first.</li>
+</ol>
+<p>After a change, use the <a href="/docs#dns-propagation">DNS propagation check</a> to see which DNS servers have picked up the new record. With your <a href="/">BreachWatch</a> key configured in your MCP client, ask your agent to run <code>bw_dns_propagation</code> with these arguments.</p>
+<pre>{
+  "name": "example.com",
+  "type": "MX",
+  "expected": {
+    "priority": 10,
+    "exchange": "mail.example.com"
+  }
+}</pre>
+<p>Replace <code>name</code> with the domain that receives mail. Set <code>priority</code> and <code>exchange</code> to the number and hostname your mail provider supplied for the new server.</p>
+<p><strong>A match can still leave the old server first.</strong> In the example above, both fields match the second record. If the same DNS answer also includes <code>0 old.example.com</code>, senders using that answer will still try the old server first. Check the entire answer before retiring it.</p>
+<p>Compare the observed values from each sampled DNS server at the recorded lookup time. If a resolver still returns the old set, check the answer's time to live (TTL) and repeat the lookup after that interval. An <strong>unknown</strong> result means the check couldn't verify the reply.</p>
+<p>Keep the two JSON results so you can see which answers changed. Even if every sampled server agrees, DNS alone can't tell you whether a message reached an inbox.</p>
+
+<h2>What should an MX record point to?</h2>
+<p>Use the receiving server's hostname in the exchange field. An IP address belongs in an address record, and <a href="https://www.rfc-editor.org/rfc/rfc2181.html#section-10.3">DNS rules prohibit a CNAME alias</a> as the exchange.</p>
+<p>For <code>10 mail.example.com</code>, the sender looks up <code>mail.example.com</code> for an IPv4 address (A) or IPv6 address (AAAA). It uses the resulting address to open an SMTP connection to the mail server.</p>
+<p>Before changing DNS, check every hostname and priority against your provider's instructions. Confirm that each backup can accept mail for your domain before you list it.</p>
+
+<h2>Does no MX record mean no mail?</h2>
+<p>No. Under the <a href="https://www.rfc-editor.org/rfc/rfc5321.html#section-5.1">SMTP fallback rule</a>, a successful lookup that returns no MX records for an existing domain gives the domain itself an implicit preference of 0. The sender looks for A or AAAA records on that domain.</p>
+<p>If explicit MX records exist but none of the exchanges are usable, the sender reports an error. It can't fall back to the domain's website address. A temporary DNS lookup failure means the sender queues the message and retries later.</p>
+<p>A domain that accepts no email can say so with a single <a href="https://www.rfc-editor.org/rfc/rfc7505.html#section-3">null MX record</a>. In <code>MX 0 .</code> the dot occupies the entire exchange field. This record must stand alone, while an ordinary record like <code>MX 0 old.example.com.</code> names a server to try and can have backups.</p>
+<p>Avoid publishing a null MX if you use the domain in the SMTP <code>MAIL FROM</code> address or the message's <code>From</code> header. Receiving systems may <a href="https://www.rfc-editor.org/rfc/rfc7505.html#section-4.2">reject your outgoing mail</a>.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Does the order of MX records in a DNS lookup matter?</h3>
+<p>No. A lookup can list the backup first. Reordering the lines in your zone file won't change which server senders prefer.</p>
+<h3>Does a shorter TTL give an MX record higher priority?</h3>
+<p>No. TTL limits how long a resolver can cache an answer. The <a href="https://www.rfc-editor.org/rfc/rfc2181.html#section-5.2">records in the same MX set</a> must all have the same TTL.</p>
+<h3>Does a backup MX server get a copy of every message?</h3>
+<p>No. Once the primary server accepts the message for a recipient, the sender's job for that recipient is complete. Listing a backup creates no archive.</p>
+<h3>Does MX authorize outbound mail?</h3>
+<p>No. Sender Policy Framework (SPF) lets a domain specify which hosts may send mail using its name. When SPF evaluation reaches the <a href="https://www.rfc-editor.org/rfc/rfc7208.html#section-5.4"><code>mx</code> mechanism</a>, the receiver compares the sending IP address with the addresses of the listed exchanges, including backups. If an earlier mechanism matches, <a href="https://www.rfc-editor.org/rfc/rfc7208.html#section-4.6.2">evaluation stops</a> before that check.</p>
+</section>
+
+<section class="product-block" aria-labelledby="pb-h2">
+<div>
+<h2 id="pb-h2">Run a domain exposure audit</h2>
+<p>BreachWatch checks public DNS records and TLS health through REST or MCP.</p>
+<p>The audit API requires a BreachWatch key. The sample shows the MX and TLS fields from the response's <code>data</code> object.</p>
+<a class="cta" href="/">See how BreachWatch works</a>
+</div>
+<pre>GET /v1/exposure/acme.com/audit
+
+Sample response excerpt
+{
+  "mx": ["10 mail.acme.com"],
+  "tls": {
+    "has_tls": true,
+    "days_remaining": 12,
+    "expiring_soon": true
+  }
+}</pre>
+</section>
+</main>
+<footer><div class="frame footer">
+<span>BreachWatch, operated by Open Agents</span>
+<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></footer>
+</body>
+</html>

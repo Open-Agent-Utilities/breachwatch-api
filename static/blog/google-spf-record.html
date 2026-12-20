@@ -18,12 +18,13 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://identity-breach-response.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css?v=2">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220h">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
 </head>
 <body>
 <header><div class="frame header">
 <a class="brand" href="/">BreachWatch</a>
-<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a></nav>
 </div></header>
 <main class="article">
 <h1>Google SPF record for Google Workspace</h1>
@@ -50,24 +51,19 @@ v=spf1 include:_spf.google.com include:_spf.mail.example.net ~all</pre>
 <li><strong>Review and save.</strong> Check that the value begins with a single <code>v=spf1</code> and that spaces separate the entries. Use quotation marks only if your DNS host requires them. Before saving, check that the combined policy stays within 10 DNS-querying terms, including nested lookups. Exceeding the limit causes an <a href="/blog/spf-permerror">SPF PermError</a>. Resolve any excess first. Then save the combined TXT record and remove any duplicate SPF records for that domain before verification.</li>
 </ol>
 
-<section class="product-block" aria-labelledby="pb-h">
+<section class="product-block" aria-labelledby="pb-h2">
 <div>
-<h2 id="pb-h">Check a domain’s email and TLS settings</h2>
-<p>BreachWatch checks public DNS records and TLS certificates in one exposure audit. See whether SPF and DMARC records are present and how long your certificate is valid.</p>
-<a class="cta" href="/">See how BreachWatch works</a>
+<h2 id="pb-h2">Verify Google Workspace SPF &amp; BEC posture</h2>
+<p>Run a passive <a href="/">MSP Prospect Risk Dossier</a> or call <code>bw_prospect_dossier</code> over keyless MCP (15 calls/day, no API key). BreachWatch counts recursive SPF lookups, checks DMARC enforcement, and suppresses on-premise Exchange CVE noise for Google Workspace MX hosts.</p>
+<a class="cta" href="/">Open the live MSP Dossier tool</a>
 </div>
-<pre>GET /v1/exposure/acme.com/audit
-Selected fields from the response's data object
+<pre>POST /v1/msp/dossier
 {
   "domain": "acme.com",
-  "mx": ["10 mail.acme.com"],
-  "spf_present": false,
-  "dmarc_record": [],
-  "tls": {
-    "has_tls": true,
-    "days_remaining": 12,
-    "expiring_soon": true
-  }
+  "mail_provider": "google_workspace",
+  "spf": {"lookup_count": 4, "permerror": false},
+  "dmarc": {"policy": "reject"},
+  "kev_advisories": {"cloud_mx_suppressed": true}
 }</pre>
 </section>
 
@@ -119,7 +115,7 @@ Selected fields from the response's data object
 </main>
 <footer><div class="frame footer">
 <span>BreachWatch, operated by Open Agents</span>
-<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+<nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
 </div></footer>
 </body>
 </html>

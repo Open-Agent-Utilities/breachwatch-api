@@ -1,1011 +1,135 @@
 {
   "name": "breachwatch",
-  "description": "Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.",
+  "version": "2.0.0",
+  "description": "White-Label MSP Prospect Risk Dossier & BEC Spoofing Engine over REST and keyless Streamable HTTP MCP. Grades executive email spoofing risk (RFC 7208 recursive SPF, DMARC/sp=, common-selector DKIM spot-check, MTA-STS, TLS-RPT), TLS 443 posture, shadow CT subdomains, zero-FUD CISA KEV stack advisories, and public breach-media mentions with Ed25519 signed receipts.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://identity-breach-response.org",
+    "url": "https://identity-breach-response.org/mcp",
     "auth": {
       "type": "bearer",
       "key_env": "BREACHWATCH_API_KEY",
-      "free_key_signup": "https://identity-breach-response.org/docs#get-access"
-    },
-    "url": "https://identity-breach-response.org/mcp"
+      "free_key_signup": "https://identity-breach-response.org/docs#get-access",
+      "anonymous_trial": {
+        "enabled": true,
+        "daily_calls_per_ip": 15,
+        "read_only_tools": [
+          "bw_prospect_dossier",
+          "bw_verify_receipt",
+          "bw_email_auth",
+          "bw_dns_propagation",
+          "bw_cutover_demo",
+          "bw_news"
+        ]
+      }
+    }
   },
   "tools": [
     {
-      "name": "bw_audit",
-      "description": "Passive domain exposure audit (SPF/DMARC/TLS)",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string",
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      },
-      "title": "Audit Domain Exposure",
-      "annotations": {
-        "title": "Audit Domain Exposure",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      }
-    },
-    {
-      "name": "bw_dmarc_cutover_matrix",
-      "description": "Compare up to three independent DMARC report pairs for one verified cutover zone.",
+      "name": "bw_prospect_dossier",
+      "title": "Generate White-Label MSP Prospect Risk Dossier",
+      "description": "Generate a 3-second executive BEC spoofing & external exposure dossier for any prospect domain. Runs loop-safe RFC 7208 SPF recursion (>10 lookup & multi-record PermError checks), DMARC/subdomain policy grading, common-selector DKIM spot-check, MTA-STS/TLS-RPT, SSRF-safe TLS 443, shadow CT subdomain flags, zero-FUD CISA KEV stack advisories (1,861+ CVEs), copy-paste DNS remediation, and an Ed25519 signed assessment receipt.",
+      "annotations": {"title": "Generate MSP Prospect Risk Dossier", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "zone",
-          "cutover_utc",
-          "pairs"
-        ],
         "properties": {
-          "zone": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS zone apex you control, e.g. example.com."
-          },
-          "cutover_utc": {
-            "type": "string",
-            "maxLength": 25,
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\\+00:00)$",
-            "description": "UTC cutover timestamp to second precision, ending in Z or +00:00, e.g. 2026-10-17T12:30:00Z."
-          },
-          "pairs": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 3,
-            "items": {
-              "type": "object",
-              "required": [
-                "ref"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$",
-                  "maxLength": 32,
-                  "description": "Receiver-pair label of 1–32 letters, digits, underscores or hyphens, beginning alphanumerically, e.g. receiver-a."
-                },
-                "before_xml": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 131072
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Pre-cutover report. Complete uncompressed DMARC aggregate XML, or null if unavailable, e.g. <feedback>…</feedback>."
-                },
-                "after_xml": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 131072
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Post-cutover report. Complete uncompressed DMARC aggregate XML, or null if unavailable, e.g. <feedback>…</feedback>."
-                }
-              }
-            },
-            "description": "Array of 1–3 receiver report pairs with a reference and before/after XML, e.g. [{\"ref\":\"receiver-a\",\"before_xml\":null,\"after_xml\":null}]."
-          }
+          "domain": {"type": "string", "description": "Prospect domain without scheme or path, e.g. stripe.com."},
+          "msp_brand_name": {"type": "string", "maxLength": 80, "description": "Optional MSP agency name for white-label dossier branding."},
+          "msp_contact": {"type": "string", "maxLength": 120, "description": "Optional https:// URL or plain-text contact for white-label report footer."},
+          "vendor_stack": {"type": "array", "maxItems": 15, "items": {"type": "string"}, "description": "Optional self-hosted appliance/vendor keywords (e.g. ['fortinet','ivanti','citrix']) to cross-reference against CISA KEV."},
+          "demo": {"type": "boolean", "default": false, "description": "Set true to return the deterministic synthetic CRITICAL_SPOOFABLE prospect demo."}
         }
-      },
-      "title": "Compare DMARC Receiver Reports",
-      "annotations": {
-        "title": "Compare DMARC Receiver Reports",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "status"
-        ]
       }
     },
     {
-      "name": "bw_news",
-      "description": "Breach-news headlines for a keyword",
+      "name": "bw_verify_receipt",
+      "title": "Verify Signed Ed25519 Dossier Receipt",
+      "description": "Cryptographically verify a BreachWatch Ed25519 signed_receipt object against the published issuer key (returns explicit issuer_key_pinned flag).",
+      "annotations": {"title": "Verify Signed Dossier Receipt", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
       "inputSchema": {
         "type": "object",
+        "required": ["receipt"],
+        "additionalProperties": false,
         "properties": {
-          "keyword": {
-            "type": "string",
-            "default": "breach",
-            "description": "Breach-news search text, e.g. ransomware."
-          }
+          "receipt": {"type": "object"},
+          "public_key_b64": {"type": "string"}
         }
-      },
-      "title": "Search Breach News",
-      "annotations": {
-        "title": "Search Breach News",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string"
-          },
-          "matches": {
-            "type": "array"
-          },
-          "count": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "query",
-          "matches",
-          "count"
-        ]
       }
     },
     {
       "name": "bw_email_auth",
-      "description": "Inspect published DMARC, SPF, MX and optional DKIM records.",
+      "title": "Check Domain Email Authentication",
+      "description": "Inspect published DMARC, SPF, MX, and optional custom DKIM selector records for a domain.",
+      "annotations": {"title": "Check Domain Email Authentication", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
-        "required": [
-          "domain"
-        ],
+        "required": ["domain"],
+        "additionalProperties": false,
         "properties": {
-          "domain": {
-            "type": "string",
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          },
-          "selector": {
-            "type": "string",
-            "description": "DKIM selector label without ._domainkey or the hostname, e.g. google."
-          },
-          "refresh": {
-            "type": "boolean",
-            "default": false,
-            "description": "Boolean. Set true to bypass the cached DNS observation, e.g. true."
-          }
+          "domain": {"type": "string"},
+          "selector": {"type": "string"},
+          "refresh": {"type": "boolean", "default": false}
         }
-      },
-      "title": "Check Email Authentication",
-      "annotations": {
-        "title": "Check Email Authentication",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ]
       }
     },
     {
       "name": "bw_dns_propagation",
-      "description": "Compare one expected TXT, MX, CNAME, A, or AAAA record across sampled authoritative servers, Cloudflare and Google Public DNS.",
+      "title": "Verify DNS Record Propagation",
+      "description": "Check TXT, MX, CNAME, A, or AAAA DNS record propagation against public resolvers.",
+      "annotations": {"title": "Verify DNS Record Propagation", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
-        "required": [
-          "name",
-          "type",
-          "expected"
-        ],
+        "required": ["name", "type"],
         "additionalProperties": false,
         "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "Exact DNS record owner, including underscore labels where needed, e.g. _dmarc.example.com."
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "TXT",
-              "MX",
-              "CNAME",
-              "A",
-              "AAAA"
-            ],
-            "description": "DNS record type. Choose TXT, MX, CNAME, A or AAAA, e.g. TXT."
-          },
-          "expected": {
-            "description": "Expected record value as a string or an MX object with priority and exchange, e.g. {\"priority\":10,\"exchange\":\"mail.example.com\"}.",
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1024
-              },
-              {
-                "type": "object",
-                "required": [
-                  "priority",
-                  "exchange"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "priority": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 65535,
-                    "description": "MX priority as an integer from 0 to 65535, e.g. 10."
-                  },
-                  "exchange": {
-                    "type": "string",
-                    "maxLength": 254,
-                    "description": "MX exchange hostname, e.g. mail.example.com."
-                  }
-                }
-              }
-            ]
-          }
+          "name": {"type": "string"},
+          "type": {"type": "string", "enum": ["TXT", "MX", "CNAME", "A", "AAAA"]},
+          "expected": {"type": "string"}
         }
-      },
-      "title": "Check DNS Propagation",
-      "annotations": {
-        "title": "Check DNS Propagation",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ]
-      }
-    },
-    {
-      "name": "bw_cutover_verify",
-      "description": "Request a DNS zone proof or verify three to five cutover expectations on a proven zone.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "zone"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "zone": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS zone apex you control, e.g. example.com."
-          },
-          "rules": {
-            "type": "array",
-            "minItems": 3,
-            "maxItems": 5,
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "type",
-                "expected"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "maxLength": 254,
-                  "description": "Exact DNS record owner, including underscore labels where needed, e.g. _dmarc.example.com."
-                },
-                "type": {
-                  "type": "string",
-                  "enum": [
-                    "TXT",
-                    "MX",
-                    "CNAME",
-                    "A",
-                    "AAAA"
-                  ],
-                  "description": "DNS record type. Choose TXT, MX, CNAME, A or AAAA, e.g. TXT."
-                },
-                "expected": {
-                  "description": "Expected record value as a string or an MX object with priority and exchange, e.g. {\"priority\":10,\"exchange\":\"mail.example.com\"}. Use null for expected absence, e.g. null.",
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 1024
-                    },
-                    {
-                      "type": "object",
-                      "required": [
-                        "priority",
-                        "exchange"
-                      ],
-                      "additionalProperties": false,
-                      "properties": {
-                        "priority": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 65535,
-                          "description": "MX priority as an integer from 0 to 65535, e.g. 10."
-                        },
-                        "exchange": {
-                          "type": "string",
-                          "maxLength": 254,
-                          "description": "MX exchange hostname, e.g. mail.example.com."
-                        }
-                      }
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Array of 3–5 expected DNS checks, e.g. [{\"name\":\"example.com\",\"type\":\"A\",\"expected\":\"192.0.2.10\"},{\"name\":\"example.com\",\"type\":\"MX\",\"expected\":{\"priority\":10,\"exchange\":\"mail.example.com\"}},{\"name\":\"_dmarc.example.com\",\"type\":\"TXT\",\"expected\":null}]."
-          },
-          "previous_receipt": {
-            "type": "object",
-            "description": "Complete earlier DNS cutover receipt for the same zone and plan, e.g. the receipt returned by the first check on example.com.",
-            "required": [
-              "receipt_version",
-              "zone",
-              "plan",
-              "rules",
-              "observed_utc"
-            ],
-            "properties": {
-              "receipt_version": {
-                "const": 1,
-                "description": "Receipt format version. Only integer 1 is supported, e.g. 1."
-              },
-              "zone": {
-                "type": "string",
-                "description": "DNS zone apex you control, e.g. example.com."
-              },
-              "plan": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "name",
-                    "type",
-                    "expected"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "name": {
-                      "type": "string",
-                      "maxLength": 254,
-                      "description": "Exact DNS record owner, including underscore labels where needed, e.g. _dmarc.example.com."
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "TXT",
-                        "MX",
-                        "CNAME",
-                        "A",
-                        "AAAA"
-                      ],
-                      "description": "DNS record type. Choose TXT, MX, CNAME, A or AAAA, e.g. TXT."
-                    },
-                    "expected": {
-                      "description": "Expected record value as a string or an MX object with priority and exchange, e.g. {\"priority\":10,\"exchange\":\"mail.example.com\"}. Use null for expected absence, e.g. null.",
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "maxLength": 1024
-                        },
-                        {
-                          "type": "object",
-                          "required": [
-                            "priority",
-                            "exchange"
-                          ],
-                          "additionalProperties": false,
-                          "properties": {
-                            "priority": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 65535,
-                              "description": "MX priority as an integer from 0 to 65535, e.g. 10."
-                            },
-                            "exchange": {
-                              "type": "string",
-                              "maxLength": 254,
-                              "description": "MX exchange hostname, e.g. mail.example.com."
-                            }
-                          }
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  }
-                },
-                "description": "DNS check plan copied from the earlier receipt, e.g. [{\"name\":\"example.com\",\"type\":\"A\",\"expected\":\"192.0.2.10\"}]."
-              },
-              "rules": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                },
-                "description": "Array of observed rule results copied from the preceding receipt, e.g. that receipt’s rules array for example.com."
-              },
-              "observed_utc": {
-                "type": "string",
-                "format": "date-time",
-                "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
-              }
-            }
-          }
-        }
-      },
-      "title": "Verify DNS Cutover",
-      "annotations": {
-        "title": "Verify DNS Cutover",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "zone": {
-            "type": "string"
-          },
-          "authorization": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "zone",
-          "authorization"
-        ]
-      }
-    },
-    {
-      "name": "bw_dmarc_cutover",
-      "description": "Compare one before and one after DMARC aggregate XML report for an exact, caller-verified DNS zone. Returns coverage and alignment changes or typed inconclusive reasons.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "zone",
-          "cutover_utc"
-        ],
-        "properties": {
-          "zone": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS zone apex you control, e.g. example.com."
-          },
-          "cutover_utc": {
-            "type": "string",
-            "maxLength": 25,
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\\+00:00)$",
-            "description": "UTC cutover timestamp to second precision, ending in Z or +00:00, e.g. 2026-10-17T12:30:00Z."
-          },
-          "before_xml": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 131072
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pre-cutover report. Complete uncompressed DMARC aggregate XML, or null if unavailable, e.g. <feedback>…</feedback>."
-          },
-          "after_xml": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 131072
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Post-cutover report. Complete uncompressed DMARC aggregate XML, or null if unavailable, e.g. <feedback>…</feedback>."
-          }
-        }
-      },
-      "title": "Compare DMARC Cutover",
-      "annotations": {
-        "title": "Compare DMARC Cutover",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "status"
-        ]
-      }
-    },
-    {
-      "name": "bw_email_routing",
-      "description": "Validate an email address's syntax and public DNS mail routing. Mailbox status remains unknown.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "email"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "email": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "Mailbox address to inspect for public routing evidence, e.g. ops@example.com."
-          }
-        }
-      },
-      "title": "Inspect Mail Routing",
-      "annotations": {
-        "title": "Inspect Mail Routing",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "syntax": {
-            "type": "object"
-          },
-          "routing": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "mailbox_status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "syntax",
-          "routing",
-          "mailbox_status"
-        ]
-      }
-    },
-    {
-      "name": "bw_mta_sts_discovery",
-      "description": "Discover a domain's MTA-STS DNS pointer and policy ID. Covers DNS only.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          }
-        }
-      },
-      "title": "Discover MTA-STS",
-      "annotations": {
-        "title": "Discover MTA-STS",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain",
-          "status",
-          "scope"
-        ]
-      }
-    },
-    {
-      "name": "bw_mta_sts_policy_check",
-      "description": "Validate supplied MTA-STS policy text and compare its patterns with the domain's published MX records.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain",
-          "policy"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          },
-          "policy": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 65536,
-            "description": "Complete MTA-STS policy text with newline-separated directives, e.g. version: STSv1\\nmode: enforce\\nmx: mail.example.com\\nmax_age: 86400."
-          }
-        }
-      },
-      "title": "Check MTA-STS Policy",
-      "annotations": {
-        "title": "Check MTA-STS Policy",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          },
-          "checked_utc": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain",
-          "checked_utc",
-          "scope"
-        ]
-      }
-    },
-    {
-      "name": "bw_mta_sts_serving_proof",
-      "description": "Compare a served MTA-STS HTTPS policy with a reviewed SHA-256 after DNS ownership verification.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          },
-          "expected_policy_sha256": {
-            "type": "string",
-            "pattern": "^[a-fA-F0-9]{64}$",
-            "minLength": 64,
-            "maxLength": 64,
-            "description": "SHA-256 of the exact expected policy bytes. 64 hexadecimal SHA-256 characters, e.g. a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1."
-          }
-        }
-      },
-      "title": "Verify MTA-STS Serving",
-      "annotations": {
-        "title": "Verify MTA-STS Serving",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          },
-          "checked_utc": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain",
-          "checked_utc",
-          "scope"
-        ]
-      }
-    },
-    {
-      "name": "bw_tls_reporting_discovery",
-      "description": "Discover a domain's SMTP TLS reporting destinations from public DNS.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          }
-        }
-      },
-      "title": "Discover SMTP TLS Reporting",
-      "annotations": {
-        "title": "Discover SMTP TLS Reporting",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "destinations": {
-            "type": "array"
-          }
-        },
-        "required": [
-          "domain",
-          "status",
-          "destinations"
-        ]
-      }
-    },
-    {
-      "name": "bw_mail_transport",
-      "description": "Read MTA-STS and TLS reporting DNS together, with optional supplied-policy MX coverage and owner-verified serving proof.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 254,
-            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
-          },
-          "policy": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 65536,
-            "description": "Complete MTA-STS policy text with newline-separated directives, e.g. version: STSv1\\nmode: enforce\\nmx: mail.example.com\\nmax_age: 86400."
-          },
-          "include_serving": {
-            "type": "boolean",
-            "default": false,
-            "description": "Boolean. Set true to check HTTPS policy serving as part of the transport receipt, e.g. true."
-          }
-        }
-      },
-      "title": "Inspect Mail Transport",
-      "annotations": {
-        "title": "Inspect Mail Transport",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      }
-    },
-    {
-      "name": "bw_nextjs_advisory",
-      "description": "Compare a supplied npm lockfile with CVE-2025-67779 for Next.js 15.5 and optionally verify enrolled serving evidence.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "lockfile"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "lockfile": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 131072,
-            "description": "Contents of a complete supported package lockfile (up to 131072 characters), e.g. the text of package-lock.json."
-          },
-          "serving_evidence": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 8000,
-            "description": "Optional serving evidence receipt serialized as JSON text, e.g. the exact JSON emitted by the supported serving verifier."
-          }
-        }
-      },
-      "title": "Check Next.js Advisory Applicability",
-      "annotations": {
-        "title": "Check Next.js Advisory Applicability",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "advisory": {
-            "type": "object"
-          },
-          "inventory": {
-            "type": "object"
-          },
-          "serving": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "advisory",
-          "inventory",
-          "serving"
-        ]
       }
     },
     {
       "name": "bw_cutover_demo",
-      "description": "Try DNS and DMARC cutovers with fixed examples. No DNS changes or uploaded reports are needed. Uses no monthly calls.",
+      "title": "Run Deterministic Cutover Demo",
+      "description": "Run a fast synthetic DNS/DMARC cutover verification demo. Uses zero monthly quota.",
+      "annotations": {"title": "Run Deterministic Cutover Demo", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "bw_news",
+      "title": "Search Public Security & Breach Media",
+      "description": "Search public security-media RSS feeds for breach or vulnerability headlines matching a keyword or domain. Zero stolen-credential resale.",
+      "annotations": {"title": "Search Public Breach Media", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "scenario"
-        ],
         "properties": {
-          "scenario": {
-            "type": "string",
-            "enum": [
-              "dns_match",
-              "dns_mismatch",
-              "dmarc_comparable",
-              "dmarc_inconclusive"
-            ],
-            "description": "Select dns_match, dns_mismatch, dmarc_comparable or dmarc_inconclusive, e.g. dns_match."
-          }
+          "keyword": {"type": "string", "default": "ransomware"}
         }
-      },
-      "title": "DNS and DMARC Cutover Demo",
-      "annotations": {
-        "title": "DNS and DMARC Cutover Demo",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "scenario": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "scenario"
-        ]
       }
     },
     {
-      "name": "bw_quota_status",
-      "description": "Read this key's monthly limit, remaining calls, and next UTC reset. Free to call even at zero balance.",
+      "name": "bw_msp_clients",
+      "title": "Manage MSP Client Drift Watchlist",
+      "description": "Add, list, delete, or run drift checks against saved MSP client domains under your API key.",
+      "annotations": {"title": "Manage MSP Client Drift Watchlist", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "title": "BreachWatch Quota Status",
-      "annotations": {
-        "title": "BreachWatch Quota Status",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "outputSchema": {
-        "type": "object",
+        "required": ["action"],
+        "additionalProperties": false,
         "properties": {
-          "limit": {
-            "type": "integer"
-          },
-          "remaining": {
-            "type": "integer"
-          },
-          "resets_at_utc": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "limit",
-          "remaining",
-          "resets_at_utc"
-        ]
+          "action": {"type": "string", "enum": ["list", "add", "delete", "check"]},
+          "domain": {"type": "string", "description": "Client domain (required for add and delete)."}
+        }
       }
-    }
-  ],
-  "tiers": {
-    "free": {
-      "calls": 20
     },
-    "watch": {
-      "price_eur": 19,
-      "calls": 500
-    },
-    "shield": {
-      "price_eur": 79,
-      "calls": 2500
+    {
+      "name": "bw_account_status",
+      "title": "Check Account Quota & MSP Plan",
+      "description": "Return your BreachWatch plan tier, remaining monthly dossiers, monitored client limit, white-label PDF mode, and upgrade links. Requires a verified Bearer API key and uses zero quota.",
+      "annotations": {"title": "Check Account Quota & MSP Plan", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
     }
-  }
+  ]
 }

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import httpx
 import json
 import os
 import re
@@ -65,7 +66,7 @@ BREACH_WORDS = re.compile(
     r"\b(breach|leak|leaked|ransomware|hacked|hack|exposed|dump|credential|stolen|"
     r"data.?loss|phishing|malware|compromise[d]?|attack|incident|vulnerabilit)\w*", re.I)
 
-app = FastAPI(title="BreachWatch API", version="1.0.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="BreachWatch MSP Risk Dossier & BEC API", version="2.0.0", docs_url=None, redoc_url=None)
 
 
 async def redoc_html(request: Request) -> HTMLResponse:
@@ -249,8 +250,7 @@ def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
 
 def _selfserve_ip_guard(request, conn_):
     """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
-    ip = (request.headers.get("x-forwarded-for", request.headers.get("cf-connecting-ip", ""))
-          .split(",")[0].strip() or (request.client.host if request.client else "unknown"))
+    ip = _client_ip_loopback_safe(request)
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     conn_.execute("""CREATE TABLE IF NOT EXISTS key_ips(day TEXT, ip TEXT, n INT DEFAULT 0,
                      PRIMARY KEY(day, ip))""")
@@ -521,7 +521,7 @@ def exposure_audit(domain: str, include_ct: bool = False) -> dict:
 # --------------------------------------------------------------------------
 @app.get("/health")
 def health():
-    return ok({"status": "up", "service": "BreachWatch", "version": "1.0.0"})
+    return ok({"status": "up", "service": "BreachWatch", "version": "2.0.0"})
 
 @app.get("/v1/breaches/feed")
 async def breaches_feed(request: Request, limit: int = Query(default=20, ge=1, le=100),
@@ -623,13 +623,13 @@ async def _create_checkout(tier, request, idempotency_key=None):
 
 @app.get("/pay/{tier}", include_in_schema=False)
 async def pay_confirmation(tier: str):
-    amount = paid_catalog.PRICE_EUROS.get(tier)
+    amount = paid_catalog.price_euros("breachwatch", tier)
     if amount is None:
         raise HTTPException(404, detail={"error": "unknown_tier"})
     return checkout_action.confirmation(
         os.environ.get("STRIPE_SECRET_KEY", ""), "breachwatch", tier,
         f"BreachWatch {tier.title()}", f"€{amount} per month", "/#pricing",
-        terms=paid_catalog.checkout_terms(tier),
+        terms=paid_catalog.checkout_terms(tier, product="breachwatch"),
     )
 
 
@@ -637,7 +637,7 @@ async def pay_confirmation(tier: str):
 async def pay_submit(tier: str, request: Request):
     ref, _, _ = await checkout_action.form_intent(
         request, _CHECKOUT_ORIGIN, os.environ.get("STRIPE_SECRET_KEY", ""), "breachwatch", tier,
-        terms=paid_catalog.checkout_terms(tier),
+        terms=paid_catalog.checkout_terms(tier, product="breachwatch"),
     )
     result = await _create_checkout(tier, request, ref)
     return checkout_action.checkout_redirect(result["data"]["checkout_url"])
@@ -651,7 +651,7 @@ _paid_access = stripe_paid_period.PaidAccess(
 async def thanks(session_id: str = ""):
     return await stripe_checkout.thank_you(conn, "breachwatch", _CHECKOUT_AMOUNTS, "bw_",
         "email", session_id, os.environ.get("STRIPE_SECRET_KEY", ""),
-        '<p>If you already saved your key, keep using it. Contact support@market-insight-global.com for order assistance.</p>', allow_inline=True)
+        '<p>If you already saved your key, keep using it. See /docs#get-access for key and order assistance.</p>', allow_inline=True)
 
 @app.post("/webhooks/stripe")
 async def stripe_webhook(request: Request):
@@ -690,7 +690,20 @@ async def checkout_bundle():
 STATIC = BASE_DIR / "static"
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-def home(): return (STATIC / "bw_home.html").read_text()
+def home():
+    return HTMLResponse(
+        (STATIC / "bw_home.html").read_text(),
+        headers={
+            "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+        },
+    )
+
+@app.get("/assets/msp-home.js", include_in_schema=False)
+def msp_home_js():
+    return FileResponse(STATIC / "msp_home.js", media_type="text/javascript", headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
 
 @app.head("/docs", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/docs", response_class=HTMLResponse)
@@ -711,68 +724,255 @@ from _shared_mirror.dns_propagation import observe as observe_dns, report as dns
 
 
 _MCP_PORT = 8803
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('breachwatch', '1.17.8', 'Breach-news search, domain exposure observations, email authentication, DNS propagation, owner-verified DNS cutovers, DMARC cutover comparison, mail routing and transport receipts, MTA-STS discovery and policy checks, owner-verified serving proof, SMTP TLS reporting discovery, and Next.js advisory applicability. DMARC cutover receiver matrix.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = (
+    'breachwatch',
+    '2.0.0',
+    'White-Label MSP Prospect Risk Dossier & BEC Spoofing Engine over REST and keyless Streamable HTTP MCP. Grades executive email spoofing risk (RFC 7208 SPF recursion, DMARC/sp=, common-selector DKIM spot-check, MTA-STS, TLS-RPT), TLS 443 posture, shadow CT subdomains, zero-FUD CISA KEV stack advisories, and public breach-media mentions with Ed25519 signed receipts.',
+)
 
-from _shared_mirror import nextjs_advisory
+from _shared_mirror import nextjs_advisory, dmarc_matrix
+import kev_index
+import msp_dossier
+import signing
 
-from _shared_mirror import dmarc_matrix
+_PAID_TIERS = {"starter", "builder", "pro", "watch", "shield"}
+_CLIENT_LIMITS = {"free": 1, "starter": 25, "builder": 100, "pro": 500, "watch": 25, "shield": 100}
+
+def _init_msp_tables():
+    with closing(conn()) as db, db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS msp_clients(
+            owner_key_hash TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            baseline_fp TEXT DEFAULT '',
+            baseline_grade TEXT DEFAULT '',
+            baseline_verdict TEXT DEFAULT '',
+            last_checked_utc TEXT NOT NULL,
+            created_utc TEXT NOT NULL,
+            PRIMARY KEY(owner_key_hash, domain)
+        );
+        """)
+_init_msp_tables()
+
+_msp_public_budget = None
+
+def _client_ip_loopback_safe(request: Request) -> str:
+    if request.client and request.client.host in ("127.0.0.1", "::1"):
+        cf = request.headers.get("cf-connecting-ip", "").strip()
+        if cf:
+            return cf
+    return request.client.host if request.client else "unknown"
+
+
+def _local_news_mentions(dom: str) -> list[dict]:
+    term = dom.lower().split(".")[0]
+    if len(term) < 4:
+        term = dom.lower()
+    with closing(conn()) as c:
+        rows = c.execute(
+            "SELECT published_utc, source, title, link FROM news ORDER BY COALESCE(published_utc, fetched_utc) DESC LIMIT 200"
+        ).fetchall()
+    hits = []
+    for r in rows:
+        blob = f"{r['title']} {r['link']}".lower()
+        if dom.lower() in blob or (len(term) >= 5 and re.search(rf"\b{re.escape(term)}\b", blob)):
+            hits.append(dict(r))
+            if len(hits) >= 5:
+                break
+    return hits
+
+
+@app.get("/.well-known/breachwatch-signing-key.json", include_in_schema=False)
+def breachwatch_signing_key():
+    return JSONResponse(signing.public_key_document(), headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.post("/v1/msp/dossier")
+async def ep_msp_dossier(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=8192)
+    tier = _paid_access.quota_tier(conn, row) if hasattr(_paid_access, "quota_tier") else row["tier"]
+    mode = "production" if tier in _PAID_TIERS else "trial"
+    try:
+        res = await msp_dossier.generate_dossier(body, news_lookup_fn=_local_news_mentions, mode=mode)
+    except ValueError as err:
+        raise HTTPException(400, detail={"error": "invalid_request", "message": str(err)}) from None
+    request.state.bw_key = row
+    return ok(res, ruleset_version=signing.RULESET_VERSION, mode=mode)
+
+
+@app.post("/api/public/msp-dossier", include_in_schema=False)
+async def ep_public_msp_dossier(request: Request):
+    global _msp_public_budget
+    if _msp_public_budget is None:
+        _msp_public_budget = PublicBudget()
+    _msp_public_budget.spend(_client_ip_loopback_safe(request))
+    body = await json_object(request, max_bytes=8192)
+    try:
+        res = await msp_dossier.generate_dossier(body, news_lookup_fn=_local_news_mentions, mode="trial")
+    except ValueError as err:
+        raise HTTPException(400, detail=str(err)) from None
+    return ok(res, mode="trial", ruleset_version=signing.RULESET_VERSION)
+
+
+@app.post("/v1/receipts/verify")
+async def ep_bw_verify_receipt(request: Request):
+    body = await json_object(request, max_bytes=16384)
+    receipt = body.get("receipt", body)
+    pub_b64 = body.get("public_key_b64") if isinstance(body.get("receipt"), dict) else None
+    return ok(signing.verify_receipt(receipt, public_key_b64=pub_b64))
+
+
+@app.get("/v1/msp/clients")
+async def ep_msp_clients_list(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    tier = _paid_access.quota_tier(conn, row) if hasattr(_paid_access, "quota_tier") else row["tier"]
+    with closing(conn()) as db:
+        rows = db.execute(
+            "SELECT domain, baseline_fp, baseline_grade, baseline_verdict, last_checked_utc, created_utc "
+            "FROM msp_clients WHERE owner_key_hash=? ORDER BY domain",
+            (row["key_hash"],),
+        ).fetchall()
+    return ok({"clients": [dict(r) for r in rows], "count": len(rows), "limit": _CLIENT_LIMITS.get(tier, 1)})
+
+
+@app.post("/v1/msp/clients")
+async def ep_msp_clients_add(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    tier = _paid_access.quota_tier(conn, row) if hasattr(_paid_access, "quota_tier") else row["tier"]
+    limit = _CLIENT_LIMITS.get(tier, 1)
+    body = await json_object(request, max_bytes=2048)
+    try:
+        dom = domain_name(body.get("domain"))
+    except ValueError as err:
+        raise HTTPException(400, detail={"error": "invalid_domain", "message": str(err)}) from None
+    dossier = await msp_dossier.generate_dossier({"domain": dom}, news_lookup_fn=_local_news_mentions, mode="production" if tier in _PAID_TIERS else "trial")
+    now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, closing(conn()) as db, db:
+        cnt = db.execute("SELECT COUNT(*) n FROM msp_clients WHERE owner_key_hash=?", (row["key_hash"],)).fetchone()["n"]
+        exists = db.execute("SELECT 1 FROM msp_clients WHERE owner_key_hash=? AND domain=?", (row["key_hash"], dom)).fetchone()
+        if not exists and cnt >= limit:
+            raise HTTPException(400, detail={"error": "client_limit_reached", "limit": limit, "tier": tier})
+        db.execute(
+            "INSERT INTO msp_clients VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(owner_key_hash, domain) DO UPDATE SET baseline_fp=excluded.baseline_fp, "
+            "baseline_grade=excluded.baseline_grade, baseline_verdict=excluded.baseline_verdict, last_checked_utc=excluded.last_checked_utc",
+            (row["key_hash"], dom, dossier["baseline_fingerprint_sha256"], dossier["grade"], dossier["bec_verdict"], now_utc, now_utc),
+        )
+    request.state.bw_key = row
+    return ok({"added": dom, "grade": dossier["grade"], "bec_verdict": dossier["bec_verdict"], "baseline_fp": dossier["baseline_fingerprint_sha256"]})
+
+
+@app.delete("/v1/msp/clients/{dom}")
+async def ep_msp_clients_delete(dom: str, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        clean = domain_name(dom)
+    except ValueError:
+        raise HTTPException(400, detail={"error": "invalid_domain"}) from None
+    with _LOCK, closing(conn()) as db, db:
+        cur = db.execute("DELETE FROM msp_clients WHERE owner_key_hash=? AND domain=?", (row["key_hash"], clean))
+    return ok({"deleted": bool(cur.rowcount), "domain": clean})
+
+
+@app.post("/v1/msp/clients/check")
+async def ep_msp_clients_check(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    with closing(conn()) as db:
+        saved = db.execute("SELECT domain, baseline_fp, baseline_grade, baseline_verdict FROM msp_clients WHERE owner_key_hash=? LIMIT 25", (row["key_hash"],)).fetchall()
+    sem = asyncio.Semaphore(4)
+    async def _chk(r):
+        async with sem:
+            cur = await msp_dossier.generate_dossier({"domain": r["domain"]}, news_lookup_fn=_local_news_mentions, mode="trial")
+            drifted = cur["baseline_fingerprint_sha256"] != r["baseline_fp"]
+            return {
+                "domain": r["domain"],
+                "drifted": drifted,
+                "baseline_grade": r["baseline_grade"],
+                "current_grade": cur["grade"],
+                "baseline_verdict": r["baseline_verdict"],
+                "current_verdict": cur["bec_verdict"],
+                "shadow_subdomains": cur["attack_surface"]["shadow_risk_subdomains"][:5],
+            }
+    results = await asyncio.gather(*[_chk(r) for r in saved])
+    request.state.bw_key = row
+    return ok({"checked": len(results), "drifted_count": sum(1 for x in results if x["drifted"]), "results": results})
+
+
+_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+_MANIFEST_BY_NAME = {t["name"]: t for t in _MCP_MANIFEST["tools"]}
 
 _MCP_TOOL_TABLE = [
-    {"name": 'bw_audit', "description": 'Passive domain exposure audit (SPF/DMARC/TLS)', "method": 'GET', "path": '/v1/exposure/{domain}/audit',
-     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
-    {"name": "bw_dmarc_cutover_matrix", "description": dmarc_matrix.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/dmarc-cutover-matrix", "schema": dmarc_matrix.SCHEMA, "body": True},
-    {"name": 'bw_news', "description": 'Breach-news headlines for a keyword', "method": 'GET', "path": '/v1/breaches/search?q={keyword}',
-     "schema": {'type': 'object', 'properties': {'keyword': {'type': 'string', 'default': 'breach'}}}, "body": None},
-    {'name': 'bw_email_auth', 'description': 'Inspect published DMARC, SPF, MX and optional DKIM records.', 'method': 'POST', 'path': '/v1/email/auth-check', 'schema': {'type': 'object', 'required': ['domain'], 'properties': {'domain': {'type': 'string'}, 'selector': {'type': 'string'}, 'refresh': {'type': 'boolean', 'default': False}}}, 'body': True},
-    {"name": "bw_dns_propagation", "description": DNS_PROPAGATION_DESCRIPTION,
-     "method": "POST", "path": "/v1/dns/propagation", "schema": DNS_PROPAGATION_SCHEMA, "body": True},
-    {"name": "bw_cutover_verify", "description": dns_cutover.DESCRIPTION,
-     "method": "POST", "path": "/v1/dns/cutover", "schema": dns_cutover.SCHEMA, "body": True},
-    {"name": "bw_dmarc_cutover", "description": dmarc_cutover.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/dmarc-cutover", "schema": dmarc_cutover.SCHEMA, "body": True},
-    {"name": "bw_email_routing", "description": mail_routing.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/routing", "schema": mail_routing.SCHEMA, "body": True},
-    {"name": "bw_mta_sts_discovery", "description": mta_sts.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/mta-sts", "schema": mta_sts.SCHEMA, "body": True},
-    {"name": "bw_mta_sts_policy_check", "description": mta_sts_policy.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/mta-sts/policy-check", "schema": mta_sts_policy.SCHEMA, "body": True},
-    {"name": "bw_mta_sts_serving_proof", "description": mta_sts_serving.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/mta-sts/serving-proof", "schema": mta_sts_serving.SCHEMA, "body": True},
-    {"name": "bw_tls_reporting_discovery", "description": tls_rpt.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/tls-reporting", "schema": tls_rpt.SCHEMA, "body": True},
-    {"name": "bw_mail_transport", "description": mail_transport.DESCRIPTION,
-     "method": "POST", "path": "/v1/email/transport", "schema": mail_transport.SCHEMA, "body": True},
-    {"name": "bw_nextjs_advisory", "description": nextjs_advisory.DESCRIPTION, "method": "POST",
-     "path": "/v1/advisories/nextjs", "schema": nextjs_advisory.SCHEMA, "body": True},
-    {"name": "bw_cutover_demo", "description": cutover_demo.DESCRIPTION + " Uses no monthly calls.",
-     "method": "POST", "path": "/v1/dns/cutover-demo", "schema": cutover_demo.SCHEMA, "body": True},
+    {"name": "bw_prospect_dossier", "method": "POST", "path": "/v1/msp/dossier", "body": True},
+    {"name": "bw_verify_receipt", "method": "POST", "path": "/v1/receipts/verify", "body": True},
+    {"name": "bw_email_auth", "method": "POST", "path": "/v1/email/auth-check", "body": True},
+    {"name": "bw_dns_propagation", "method": "POST", "path": "/v1/dns/propagation", "body": True},
+    {"name": "bw_cutover_demo", "method": "POST", "path": "/v1/dns/cutover-demo", "body": True},
+    {"name": "bw_news", "method": "GET", "path": "/v1/breaches/search?q={keyword}", "body": None},
 ]
 
 def _mcp_handler(tool, args, caller_key):
-    props = (tool.get("schema") or {}).get("properties", {})
-    filled = {k: v for k, v in args.items()}
-    for k, spec_ in props.items():
-        if k not in filled and isinstance(spec_, dict) and "default" in spec_:
-            filled[k] = spec_["default"]
+    spec_props = (_MANIFEST_BY_NAME[tool["name"]].get("inputSchema") or {}).get("properties", {})
+    filled = {k: v for k, v in (args or {}).items()}
+    for k, sp in spec_props.items():
+        if k not in filled and isinstance(sp, dict) and "default" in sp:
+            filled[k] = sp["default"]
     path = format_tool_path(tool["path"], filled)
-    payload = filled if tool["body"] else None
-    if tool["name"] == "bw_email_auth":
-        payload = {field: filled[field] for field in props if field in filled}
+    payload = filled if tool["body"] is True else None
     out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key, payload=payload)
     return out.get("data", out) if isinstance(out, dict) else out
 
-_build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-                 "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
-_build_tools.append({
-    "name": "bw_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
-    "caller_bound": True,
-    "handler": lambda arguments, caller_key: monthly_quota.receipt(
+def _msp_clients_mcp(arguments, caller_key):
+    action = (arguments or {}).get("action")
+    if action == "list":
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", "/v1/msp/clients", token=caller_key, payload=None)
+    elif action == "add":
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", "/v1/msp/clients", token=caller_key, payload={"domain": arguments.get("domain")})
+    elif action == "check":
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", "/v1/msp/clients/check", token=caller_key, payload={})
+    elif action == "delete":
+        dom = domain_name(arguments.get("domain"))
+        with httpx.Client(timeout=10) as c:
+            r = c.delete(f"http://127.0.0.1:{_MCP_PORT}/v1/msp/clients/{dom}", headers={"Authorization": f"Bearer {caller_key}"})
+            r.raise_for_status()
+            out = r.json()
+    else:
+        raise ValueError("Unsupported action")
+    return out.get("data", out) if isinstance(out, dict) else out
+
+def _account_status_mcp(arguments, caller_key):
+    rec = monthly_quota.receipt(
         arguments, caller_key, _verified_keys, TIERS,
         effective_tier=lambda key: _paid_access.quota_tier(conn, key),
-    ),
-})
-_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+    )
+    tier = rec.get("tier", "free")
+    rec["monitored_clients_limit"] = _CLIENT_LIMITS.get(tier, 1)
+    rec["white_label_pdf"] = tier in _PAID_TIERS
+    rec["signed_receipt_mode"] = "production" if tier in _PAID_TIERS else "trial"
+    rec["upgrade_url"] = "https://identity-breach-response.org/#pricing"
+    return rec
+
+_build_tools = []
+for t in _MCP_TOOL_TABLE:
+    spec = _MANIFEST_BY_NAME[t["name"]]
+    _build_tools.append({
+        "name": t["name"],
+        "description": spec["description"],
+        "inputSchema": spec["inputSchema"],
+        "caller_bound": True,
+        "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key)),
+    })
+
+for name, fn in (("bw_msp_clients", _msp_clients_mcp), ("bw_account_status", _account_status_mcp)):
+    spec = _MANIFEST_BY_NAME[name]
+    _build_tools.append({
+        "name": name,
+        "description": spec["description"],
+        "inputSchema": spec["inputSchema"],
+        "caller_bound": True,
+        "handler": fn,
+    })
+
 _KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
 _PORTFOLIO_STATS = PortfolioStats(DB_PATH, "breachwatch", lookup_key)
 app.include_router(_PORTFOLIO_STATS.router())
@@ -781,7 +981,6 @@ app.include_router(build_mcp_router(
     manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
     lookup_key=lookup_key, portfolio_stats=_PORTFOLIO_STATS,
 ))
-
 
 # ---- ownership proof files (Grok/Glama, static per Atlas) ----
 _GLAMA_JSON = '{"$schema":"https://glama.ai/mcp/schemas/connector.json","claim":"glama_claim_Q6AAcY25nPulVnvCOiu3KagUTXl2RU4E"}'
@@ -1111,7 +1310,7 @@ async def mail_transport_receipt(request: Request, authpair: tuple = Depends(aut
 
 _public_paths = mount_public_utilities(
     app, origin="https://identity-breach-response.org", brand="BreachWatch",
-    contact="support@market-insight-global.com", static=STATIC,
+    contact="support@identity-breach-response.org", static=STATIC,
     pages={"/dmarc-checker": {**MAIL_PAGE, "read": _email_auth_report}},
 )
 

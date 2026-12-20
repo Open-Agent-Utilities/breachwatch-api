@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BreachWatch | White-Label MSP Prospect Risk Dossier &amp; BEC Engine</title>
+<meta name="description" content="Generate 3-second white-label MSP prospect risk dossiers: RFC 7208 SPF recursion, DMARC/BEC spoofing proof, MTA-STS, TLS 443, shadow CT subdomains, zero-FUD CISA KEV advisories, and Ed25519 receipts over REST and keyless MCP.">
 <link rel="canonical" href="https://identity-breach-response.org/">
 <meta property="og:image" content="https://identity-breach-response.org/og.png">
 <meta property="og:image:width" content="1200">
@@ -8,168 +12,430 @@
 <meta property="og:site_name" content="BreachWatch">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://identity-breach-response.org/">
-<meta property="og:title" content="BreachWatch">
-<meta property="og:description" content="Public breach news and passive domain exposure checks via REST and MCP.">
+<meta property="og:title" content="BreachWatch | White-Label MSP Prospect Risk Dossier &amp; BEC Engine">
+<meta property="og:description" content="3-second CEO-spoofing proof, shadow CT subdomains, CISA KEV advisories, and print-ready white-label MSP PDFs over REST and keyless MCP.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="BreachWatch">
-<meta name="twitter:description" content="Public breach news and passive domain exposure checks via REST and MCP.">
+<meta name="twitter:title" content="BreachWatch | White-Label MSP Prospect Risk Dossier &amp; BEC Engine">
+<meta name="twitter:description" content="3-second executive BEC spoofing proof and white-label MSP prospect dossiers with Ed25519 receipts.">
 <meta name="twitter:image" content="https://identity-breach-response.org/og.png">
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.ico">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BreachWatch — Breach News & Exposure Audit API</title>
-<meta name="description" content="Breach-news alerts + passive domain exposure audits. Free tier.">
-<style>
-:root{--ink:#1a1626;--accent:#7c3aed;--bg:#faf8ff;--line:#e6e1f2;--card:#fff}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-.wrap{max-width:1060px;margin:0 auto;padding:24px}
-header{border-bottom:1px solid var(--line);padding:16px 0;display:flex;justify-content:space-between}
-.logo{font-weight:700;font-size:19px}
-nav a{margin-left:22px;color:var(--accent);text-decoration:none;font-size:14px}
-h1{font-size:32px;margin:40px 0 12px;letter-spacing:-.02em}
-.sub{color:#4b4660;font-size:17px;max-width:680px}
-.cta{display:inline-block;background:var(--accent);color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:20px}
-.badge{background:#ede9fe;color:#5b21b6;padding:3px 10px;border-radius:99px;font-size:12px;margin-left:10px}
-h2{margin:40px 0 10px;font-size:23px}
-pre{background:#191333;color:#e6e1fa;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
-table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
-th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
-.card.hl{outline:2px solid var(--accent)}
-.price{font-size:26px;font-weight:700;margin:6px 0}
-ul.feat{list-style:none;font-size:14px;margin-top:10px}
-ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
-.btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#ede9fe;color:#5b21b6}
-footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b6680;font-size:13px}
-
-.mcp-setup{max-width:100%;margin:1.75rem 0}
-.mcp-setup h2{margin:0 0 .45rem}
-.mcp-setup details{margin:.5rem 0}
-.mcp-setup details p{margin:.4rem 0}
-.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
-.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
-.mcp-url{overflow-wrap:anywhere}
-.mcp-compatible{margin-top:.65rem}
-@media (min-width:540px) and (max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:539px){.pricing-grid{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:640px){header .wrap{flex-wrap:wrap}nav{display:flex;flex-wrap:wrap;gap:4px 18px}nav a{margin-left:0}}
-</style>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
+<script defer src="/assets/msp-home.js"></script>
+<style>
+:root{
+  --ink:#181426;--muted:#4d4663;--brand:#5b21b6;--brand-dark:#43168a;
+  --brand-soft:#efe9fc;--line:#dfd8ee;--page:#f7f5fc;--paper:#ffffff;
+  --ok-bg:#e6f6ee;--ok-ink:#0b5d3a;--ok-bd:#9ad7ba;
+  --warn-bg:#fef6e4;--warn-ink:#8a4f00;--warn-bd:#f0ca7d;
+  --err-bg:#fdecec;--err-ink:#991b1b;--err-bd:#f1aaaa;
+  --code-bg:#161029;--code-ink:#e3dafc;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
+a{color:var(--brand);text-underline-offset:3px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header{background:rgba(247,245,252,.95);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;backdrop-filter:blur(8px)}
+.nav-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:750;font-size:18px;letter-spacing:-.02em}
+.brand-dot{width:11px;height:11px;border-radius:3px;background:var(--brand);display:inline-block}
+nav{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+nav a{text-decoration:none;font-size:14px;font-weight:550;color:var(--muted)}
+nav a:hover{color:var(--brand)}
+.nav-cta{background:var(--brand);color:#fff !important;padding:8px 14px;border-radius:7px;font-weight:650}
+.nav-cta:hover{background:var(--brand-dark)}
+
+.hero{padding:42px 0 26px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--brand);background:var(--brand-soft);border:1px solid #cfc0f2;padding:5px 11px;border-radius:999px;margin-bottom:14px}
+h1{font-size:clamp(30px,4.5vw,44px);line-height:1.1;letter-spacing:-.035em;max-width:25ch;margin-bottom:14px}
+.lead{font-size:17px;color:var(--muted);max-width:68ch;margin-bottom:20px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:13.5px;color:var(--muted);margin-bottom:22px}
+.hero-meta strong{color:var(--ink)}
+
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 12px 30px rgba(91,33,182,.06);margin-bottom:32px}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.panel-head h2{font-size:21px;letter-spacing:-.02em}
+.panel-sub{font-size:14px;color:var(--muted);margin-top:4px}
+
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:center}
+.presets-label{font-size:12.5px;font-weight:650;color:var(--muted);margin-right:4px}
+.preset-btn{font:600 13px/1.2 inherit;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:#faf8fe;color:var(--ink);cursor:pointer}
+.preset-btn:hover{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark)}
+.preset-tag{font-size:11px;font-weight:750;padding:2px 6px;border-radius:4px;margin-left:6px;display:inline-block}
+.tag-allow{background:var(--ok-bg);color:var(--ok-ink)}
+.tag-block{background:var(--err-bg);color:var(--err-ink)}
+
+.fw-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.field label{display:block;font-size:12.5px;font-weight:650;color:var(--ink);margin-bottom:4px}
+.field label span{font-weight:400;color:var(--muted)}
+.field input{width:100%;height:42px;border:1px solid #b5a6d6;border-radius:8px;padding:0 12px;font:14.5px inherit;color:var(--ink);background:#fff}
+.field input:focus{outline:2px solid var(--brand);border-color:var(--brand)}
+.fw-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.btn-primary{background:var(--brand);color:#fff;border:1px solid var(--brand);border-radius:8px;padding:10px 18px;font:650 14.5px inherit;cursor:pointer;min-height:42px}
+.btn-primary:hover{background:var(--brand-dark)}
+.btn-primary:disabled{opacity:.65;cursor:progress}
+.btn-secondary{background:#fff;color:var(--brand);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:600 13.5px inherit;cursor:pointer;min-height:40px;text-decoration:none;display:inline-flex;align-items:center}
+.btn-secondary:hover{border-color:var(--brand);background:var(--brand-soft)}
+.status-msg{font-size:13.5px;color:var(--muted)}
+
+.verdict-box{margin-top:20px;border-top:1px solid var(--line);padding-top:20px}
+.verdict-banner{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 18px;border-radius:10px;border:1px solid var(--line)}
+.verdict-banner.v-HARDENED{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-ink)}
+.verdict-banner.v-PARTIAL{background:var(--warn-bg);border-color:var(--warn-bd);color:var(--warn-ink)}
+.verdict-banner.v-CRITICAL{background:var(--err-bg);border-color:var(--err-bd);color:var(--err-ink)}
+.grade-box{width:54px;height:54px;border-radius:10px;background:rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:850;flex-shrink:0}
+.verdict-copy{flex:1;min-width:220px}
+.verdict-title{font-size:17px;font-weight:800}
+.verdict-hook{font-size:14px;margin-top:4px}
+.brand-foot{font-size:12px;opacity:.85;margin-top:6px}
+
+.finding-list{margin:14px 0;display:grid;gap:8px}
+.finding-item{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#faf9fe;font-size:13.5px;display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.finding-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:4px;white-space:nowrap}
+.sev-ok{background:var(--ok-bg);color:var(--ok-ink)}
+.sev-low,.sev-medium{background:var(--warn-bg);color:var(--warn-ink)}
+.sev-high,.sev-critical{background:var(--err-bg);color:var(--err-ink)}
+
+.out-tabs,.mcp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 12px}
+.out-tab-btn,.mcp-tab-btn{font:600 13px inherit;padding:7px 13px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--muted);cursor:pointer}
+.out-tab-btn.active,.mcp-tab-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+
+.checks-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:14px}
+.chk-card{border:1px solid var(--line);border-radius:9px;padding:12px;background:#fff}
+.chk-title{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.chk-val{font-size:14.5px;font-weight:700;margin-top:3px;color:var(--ink)}
+.chk-sub{font-size:12.5px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+
+.rem-card{border:1px solid var(--line);border-radius:10px;padding:14px;background:#fff;margin-bottom:10px}
+.rem-title{font-size:13.5px;font-weight:700;margin-bottom:6px;color:var(--ink)}
+
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:640px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#f1ecfa;font-weight:700;color:var(--ink)}
+tr:last-child td{border-bottom:0}
+tr.hl-row td{background:#f5f0fd;font-weight:550}
+.mono-cell{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:nowrap}
+
+.code-box{background:var(--code-bg);color:var(--code-ink);padding:14px 16px;border-radius:10px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.sub-label{font-size:13px;font-weight:700;color:var(--ink);margin:10px 0 6px}
+.receipt-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 12px}
+.verify-badge{font-size:12.5px;font-weight:700;color:var(--ok-ink)}
+.disclaimer{margin-top:14px;font-size:12.5px;color:var(--muted)}
+
+section.block{margin:40px 0}
+section.block h2{font-size:25px;letter-spacing:-.025em;margin-bottom:8px}
+section.block .sub{color:var(--muted);font-size:15px;margin-bottom:16px;max-width:70ch}
+.copy-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+
+.pricing-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:18px}
+.tier-card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:22px 18px;display:flex;flex-direction:column;position:relative}
+.tier-card.featured{border:2px solid var(--brand);box-shadow:0 12px 28px rgba(91,33,182,.1)}
+.tier-badge{position:absolute;top:14px;right:14px;font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;background:var(--brand);color:#fff;padding:3px 8px;border-radius:999px}
+.tier-card h3{font-size:18px;margin-bottom:6px}
+.tier-price{font-size:30px;font-weight:800;letter-spacing:-.03em;color:var(--ink)}
+.tier-price span{font-size:15px;font-weight:500}
+.tier-usd{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.tier-list{list-style:none;font-size:13.5px;color:var(--muted);margin-bottom:18px;flex:1}
+.tier-list li{padding:6px 0;border-top:1px dashed var(--line)}
+.tier-list strong{color:var(--ink)}
+.tier-btn{display:block;text-align:center;padding:10px 14px;border-radius:8px;text-decoration:none;font-weight:650;font-size:14px;background:var(--brand-soft);color:var(--brand-dark);border:1px solid #cfc0f2}
+.tier-btn:hover{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tier-card.featured .tier-btn{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tier-card.featured .tier-btn:hover{background:var(--brand-dark)}
+.pricing-note{margin-top:14px;font-size:13.5px;color:var(--muted)}
+
+footer{border-top:1px solid var(--line);margin-top:56px;padding:26px 0 38px;color:var(--muted);font-size:13.5px}
+.foot-row{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
+.foot-links{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
+.badges{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+
+@media (max-width:960px){.fw-grid,.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  header{position:static}
+  .fw-grid,.pricing-grid{grid-template-columns:minmax(0,1fr)}
+  nav{gap:10px 14px}
+  .panel{padding:16px}
+}
+@media print{
+  header,footer,#mcp-setup,#pricing,.hero,.presets,#bw-form,.out-tabs,.receipt-actions{display:none !important}
+  .out-pane{display:block !important}
+  body{background:#fff}
+}
+</style>
 </head>
 <body>
-<header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
-<div class="logo">BreachWatch</div>
-<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="mailto:support@market-insight-global.com">Contact</a>
-<a href="/dmarc-checker">Email authentication</a></nav>
-</div></header>
+<header>
+  <div class="wrap nav-row">
+    <a class="brand" href="/"><span class="brand-dot" aria-hidden="true"></span>BreachWatch</a>
+    <nav aria-label="Main">
+      <a href="#dossier">Prospect Dossier</a>
+      <a href="#mcp-setup">MCP Setup</a>
+      <a href="#pricing">Pricing</a>
+      <a href="/docs">Docs</a>
+      <a href="/guides/index">Guides</a>
+      <a href="/dmarc-checker">Email Auth</a>
+      <a class="nav-cta" href="/docs#get-access">Free API Key</a>
+    </nav>
+  </div>
+</header>
 
 <main class="wrap">
-<h1>Know when breach news touches your company — and see what attackers see.</h1>
-<p class="sub">Two monitoring layers in one API: (1) breach &amp; incident headlines from security media, keyword-matched to your company; (2) a passive domain-exposure audit — mail spoofing posture, TLS health, forgotten subdomains in Certificate Transparency logs.</p>
-<p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
-<p class="mcp-compatible">Works with Claude, Cursor and other MCP clients.</p>
+  <section class="hero">
+    <div class="eyebrow">Identity Breach Response · White-Label MSP &amp; BEC Engine · v2.0</div>
+    <h1>Close MSP prospects in 3 seconds with live BEC spoofing proof.</h1>
+    <p class="lead">Type any prospect domain and your MSP agency name to generate a print-ready external risk dossier: RFC 7208 recursive SPF checks, DMARC spoofing verdict, shadow CT subdomains, zero-FUD CISA KEV advisories (1,861+ CVEs), copy-paste DNS fixes, and an Ed25519 signed receipt. 100% public sources, zero stolen-credential resale.</p>
+    <div class="hero-meta">
+      <span><strong>15 free keyless MCP calls/day</strong> (zero signup)</span>
+      <span><strong>1,861+ CISA KEV CVEs</strong> indexed daily</span>
+      <span><strong>White-label PDF &amp; Ed25519 receipts</strong> ready for sales calls</span>
+    </div>
+  </section>
 
-<section class="mcp-setup" aria-labelledby="connect-agent">
-  <h2 id="connect-agent">Connect your agent</h2>
-  <p>MCP URL <code class="mcp-url">https://identity-breach-response.org/mcp</code></p>
-  <p>Replace <code>YOUR_KEY</code> with your free API key.</p>
-  <details>
-    <summary>Claude Code</summary>
-    <p>Run this command in your terminal.</p>
-    <pre tabindex="0"><code>claude mcp add --transport http breachwatch https://identity-breach-response.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
-  </details>
-  <details>
-    <summary>Cursor</summary>
-    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
-    <pre tabindex="0"><code>{
-  &quot;mcpServers&quot;: {
-    &quot;breachwatch&quot;: {
-      &quot;url&quot;: &quot;https://identity-breach-response.org/mcp&quot;,
-      &quot;headers&quot;: {
-        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
-    }
-  }
-}</code></pre>
-  </details>
-  <details>
-    <summary>Claude Desktop</summary>
-    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
-    <pre tabindex="0"><code>{
-  &quot;mcpServers&quot;: {
-    &quot;breachwatch&quot;: {
-      &quot;command&quot;: &quot;npx&quot;,
-      &quot;args&quot;: [
-        &quot;-y&quot;,
-        &quot;mcp-remote&quot;,
-        &quot;https://identity-breach-response.org/mcp&quot;,
-        &quot;--header&quot;,
-        &quot;Authorization:${AUTH_HEADER}&quot;
-      ],
-      &quot;env&quot;: {
-        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
-    }
-  }
-}</code></pre>
-  </details>
-  
-</section>
+  <section id="dossier" class="panel" aria-labelledby="dossier-title">
+    <div class="panel-head">
+      <div>
+        <h2 id="dossier-title">Live White-Label MSP Prospect Risk Dossier</h2>
+        <p class="panel-sub">Run any live prospect domain right now with zero signup, or load the synthetic spoofable prospect demo.</p>
+      </div>
+      <a class="btn-secondary" href="/.well-known/breachwatch-signing-key.json">Public Ed25519 Key</a>
+    </div>
 
+    <div class="presets" role="group" aria-label="Live dossier presets">
+      <span class="presets-label">Try instantly:</span>
+      <button type="button" class="preset-btn" data-preset="hardened">Live Enterprise Domain (stripe.com)<span class="preset-tag tag-allow">LIVE</span></button>
+      <button type="button" class="preset-btn" data-preset="spoofable">Synthetic Spoofable Prospect (SPF PermError + p=none + KEV)<span class="preset-tag tag-block">GRADE F</span></button>
+    </div>
 
-<h2>Honest positioning</h2>
-<table>
-<tr><th></th><th>BreachWatch</th><th>Typical "breach checker"</th></tr>
-<tr><td>Data source</td><td>Public security media + passive DNS/TLS/CT — fully public, no stolen-data resale</td><td>Often resells compromised credentials of unclear provenance</td></tr>
-<tr><td>Alert trigger</td><td>Headline mentions your company/domain, digest daily</td><td>Varies</td></tr>
-<tr><td>Exposure audit</td><td>SPF/DMARC/TLS/CT posture with plain-language fixes</td><td>rarely included</td></tr>
-<tr><td>Agent-friendly</td><td>JSON + MCP manifest + machine-readable quota errors</td><td>HTML-only portals</td></tr>
-</table>
+    <form id="bw-form">
+      <div class="fw-grid">
+        <div class="field">
+          <label for="f-domain">Prospect domain</label>
+          <input id="f-domain" name="domain" placeholder="stripe.com" required maxlength="253" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="f-brand">Your MSP brand <span>(white-label)</span></label>
+          <input id="f-brand" name="msp_brand_name" placeholder="Apex Cyber MSP" maxlength="80" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="f-contact">MSP booking URL / contact <span>(optional)</span></label>
+          <input id="f-contact" name="msp_contact" placeholder="https://your-msp.com/audit" maxlength="120" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="f-stack">Vendor stack for KEV <span>(comma-sep)</span></label>
+          <input id="f-stack" name="vendor_stack" placeholder="fortinet, ivanti, citrix" maxlength="160" autocomplete="off">
+        </div>
+      </div>
+      <div class="fw-actions">
+        <button id="bw-submit" type="submit" class="btn-primary">Generate Risk Dossier</button>
+        <span id="bw-status" class="status-msg" role="status" aria-live="polite"></span>
+      </div>
+    </form>
 
-<h2>Sample: exposure audit</h2>
-<pre>
-GET /v1/exposure/acme.com/audit
+    <div id="bw-result" class="verdict-box" hidden>
+      <div id="bw-banner" class="verdict-banner">
+        <div id="bw-grade" class="grade-box"></div>
+        <div class="verdict-copy">
+          <div id="bw-verdict-title" class="verdict-title"></div>
+          <div id="bw-hook" class="verdict-hook"></div>
+          <div id="bw-brand-foot" class="brand-foot"></div>
+        </div>
+      </div>
 
-{
-  "domain": "acme.com",
-  "mx": ["10 mail.acme.com"],
-  "spf_present": false,
-  "dmarc_record": [],
-  "tls": {"has_tls": true, "days_remaining": 12, "expiring_soon": true},
-  "ct_subdomains": ["staging.acme.com", "old-vpn.acme.com"],
-  "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"],
-  "notes": ["inbound spoofing of your domain is possible", ...]
-}
-</pre>
+      <div id="bw-findings" class="finding-list"></div>
 
-<h2 id="pricing">Pricing</h2>
-<div class="grid pricing-grid">
-<div class="card"><h3>Scout</h3><div class="price">€0</div>
-<ul class="feat"><li>20 calls/month</li><li>Breach news feed</li><li>1 domain exposure audit/day</li></ul></div>
-<div class="card"><h3>Starter</h3><div class="price">€9</div><div>per month</div>
-<ul class="feat"><li>200 calls/month</li><li>Watchlists + keyword alerts</li><li>CT subdomain mapping</li></ul>
-<a class="btn" href="/pay/starter">Choose Starter</a></div>
-<div class="card hl"><h3>Builder</h3><div class="price">€19</div><div>per month</div>
-<ul class="feat"><li>500 calls/month</li><li>Watchlists + keyword alerts</li><li>CT subdomain mapping</li></ul>
-<a class="btn" href="/pay/builder">Choose Builder</a></div>
-<div class="card"><h3>Pro</h3><div class="price">€49</div><div>per month</div>
-<ul class="feat"><li>2,500 calls/month</li><li>1h cache freshness</li><li>Priority support</li></ul>
-<a class="btn" href="/pay/pro">Choose Pro</a></div>
-</div>
-<p>Need more capacity? <a href="mailto:support@market-insight-global.com">Contact us</a>.</p>
+      <div class="out-tabs" role="tablist">
+        <button type="button" class="out-tab-btn active" data-out="email">BEC &amp; Email Auth</button>
+        <button type="button" class="out-tab-btn" data-out="surface">Attack Surface &amp; CISA KEV</button>
+        <button type="button" class="out-tab-btn" data-out="fixes">Copy-Paste DNS Fixes</button>
+        <button type="button" class="out-tab-btn" data-out="receipt">Signed Receipt &amp; White-Label PDF</button>
+      </div>
+
+      <div id="pane-email" class="out-pane">
+        <div id="email-cards" class="checks-grid"></div>
+      </div>
+
+      <div id="pane-surface" class="out-pane" hidden>
+        <div id="surface-cards" class="checks-grid"></div>
+        <p class="sub-label">CISA KEV Stack Advisories (Unconfirmed External Indicators: Verify Patch Status If Self-Hosted)</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>CVE ID</th><th>Vendor &amp; Product</th><th>Ransomware</th><th>Advisory Summary</th></tr></thead>
+            <tbody id="kev-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="pane-fixes" class="out-pane" hidden>
+        <div id="remediation-list"></div>
+      </div>
+
+      <div id="pane-receipt" class="out-pane" hidden>
+        <p id="receipt-meta" class="sub-label"></p>
+        <div class="receipt-actions">
+          <button type="button" id="bw-verify-sig" class="btn-secondary">Verify Signature Live</button>
+          <button type="button" id="bw-print" class="btn-secondary">Print / Save White-Label PDF</button>
+          <button type="button" id="bw-dl-json" class="btn-secondary">Download Dossier JSON</button>
+          <span id="bw-verify-status" class="verify-badge"></span>
+        </div>
+        <pre id="receipt-json" class="code-box"></pre>
+      </div>
+    </div>
+
+    <p class="disclaimer">External passive assessment based on public DNS, TLS, Certificate Transparency, CISA KEV, and public security media only. BreachWatch never sells stolen credentials or claims internal access.</p>
+  </section>
+
+  <section id="mcp-setup" class="block">
+    <h2>Zero-Config MCP Setup (Works Immediately Without a Key)</h2>
+    <p class="sub">Connect Claude Code, Cursor, Claude Desktop, or MSP sales-automation agents directly to <code>https://identity-breach-response.org/mcp</code>. Six read-only tools work immediately for 15 calls/IP/UTC day without signup.</p>
+    <div class="mcp-tabs" role="tablist">
+      <button type="button" class="mcp-tab-btn active" data-tab="claude">Claude Code</button>
+      <button type="button" class="mcp-tab-btn" data-tab="cursor">Cursor</button>
+      <button type="button" class="mcp-tab-btn" data-tab="desktop">Claude Desktop</button>
+      <button type="button" class="mcp-tab-btn" data-tab="curl">cURL (Keyless)</button>
+    </div>
+    <pre id="mcp-code" class="code-box"></pre>
+    <div class="copy-row">
+      <span>Focused 8-tool MCP v2.0.0 surface: <code>bw_prospect_dossier</code>, <code>bw_verify_receipt</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <code>bw_cutover_demo</code>, <code>bw_news</code>, <code>bw_msp_clients</code>, and <code>bw_account_status</code>.</span>
+      <button type="button" id="mcp-copy" class="btn-secondary">Copy snippet</button>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>How BreachWatch Compares to 2026 MSP &amp; ASM Platforms</h2>
+    <p class="sub">Enterprise attack-surface platforms charge $20,000+/year behind sales calls. BreachWatch gives MSPs and IT teams self-serve 3-second prospect BEC dossiers, CISA KEV advisories, and keyless MCP automation.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>2026 Pricing</th>
+            <th>3-Second BEC &amp; SPF PermError</th>
+            <th>White-Label MSP Dossier + KEV</th>
+            <th>Ed25519 Receipt &amp; Keyless MCP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl-row">
+            <td><strong>BreachWatch</strong></td>
+            <td><strong>€49/mo</strong> Starter (1,000 dossiers, 25 clients)</td>
+            <td>Yes (recursive RFC 7208)</td>
+            <td>Yes (both included)</td>
+            <td>Yes (both included)</td>
+          </tr>
+          <tr>
+            <td>UpGuard Vendor Risk</td>
+            <td>$1,750/mo ($21,000/yr annual, 50 vendors)</td>
+            <td>Vendor scoring</td>
+            <td>Enterprise portal</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>SecurityScorecard</td>
+            <td>~$20,000 to $50,000+/yr typical</td>
+            <td>Yes</td>
+            <td>Enterprise portal</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>EasyDMARC</td>
+            <td>$35.99 to $89.99/mo (2 to 4 domains); MSP quote</td>
+            <td>DMARC focus</td>
+            <td>DMARC only (no KEV/CT)</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>ConnectSecure (CyberCNS)</td>
+            <td>Asset-volume partner pricing (Pax8 / direct)</td>
+            <td>Internal scanner focus</td>
+            <td>Agent-based internal</td>
+            <td>No</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="pricing" class="block">
+    <h2>Transparent Monthly Pricing for MSPs &amp; Security Teams</h2>
+    <p class="sub">Generate preview dossiers free with 15 keyless MCP calls/day. Upgrade to remove BreachWatch watermarks from printed client PDFs, monitor client portfolios for drift, and unlock production Ed25519 receipts.</p>
+    <div class="pricing-grid">
+      <div class="tier-card">
+        <h3>Scout Free</h3>
+        <div class="tier-price">€0</div>
+        <div class="tier-usd">Forever free · no card needed</div>
+        <ul class="tier-list">
+          <li><strong>15 keyless MCP calls/day</strong> per IP</li>
+          <li><strong>20 verified dossiers/month</strong></li>
+          <li>1 monitored client domain</li>
+          <li>Watermarked preview &amp; trial receipts</li>
+        </ul>
+        <a class="tier-btn" href="/docs#get-access">Get Free Key</a>
+      </div>
+      <div class="tier-card">
+        <h3>Starter</h3>
+        <div class="tier-price">€49<span>/mo</span></div>
+        <div class="tier-usd">approx. $53 USD/month</div>
+        <ul class="tier-list">
+          <li><strong>1,000 dossiers/month</strong></li>
+          <li><strong>Clean white-label PDFs</strong></li>
+          <li><strong>25 monitored client domains</strong></li>
+          <li><strong>Production Ed25519 receipts</strong> + CISA KEV</li>
+        </ul>
+        <a class="tier-btn" href="/pay/starter">Choose Starter</a>
+      </div>
+      <div class="tier-card featured">
+        <span class="tier-badge">Most Popular</span>
+        <h3>Builder</h3>
+        <div class="tier-price">€99<span>/mo</span></div>
+        <div class="tier-usd">approx. $107 USD/month</div>
+        <ul class="tier-list">
+          <li><strong>5,000 dossiers/month</strong></li>
+          <li><strong>100 monitored client domains</strong></li>
+          <li>White-label MSP branding &amp; drift checks</li>
+          <li>CISA KEV ransomware stack alerts</li>
+        </ul>
+        <a class="tier-btn" href="/pay/builder">Choose Builder</a>
+      </div>
+      <div class="tier-card">
+        <h3>Pro</h3>
+        <div class="tier-price">€199<span>/mo</span></div>
+        <div class="tier-usd">approx. $216 USD/month</div>
+        <ul class="tier-list">
+          <li><strong>25,000 dossiers/month</strong></li>
+          <li><strong>500 monitored client domains</strong></li>
+          <li>Batch prospect scoring &amp; custom defaults</li>
+          <li>Production receipts &amp; priority SLA</li>
+        </ul>
+        <a class="tier-btn" href="/pay/pro">Choose Pro</a>
+      </div>
+    </div>
+    <p class="pricing-note">Need higher agency volume? See <a href="/docs#get-access">API documentation</a>. All legacy breach-news, exposure-audit, DMARC-cutover, MTA-STS, and DNS propagation REST endpoints remain supported on every tier.</p>
+  </section>
+</main>
 
 <footer>
-BreachWatch · operated by Open Agents · support@market-insight-global.com<br>
-Data from public sources (security media RSS, public DNS, Certificate Transparency logs).
-We never sell or redistribute stolen credentials. © 2026 Open Agents
- <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a><br>
-<a href="https://serverdex.io/server/org-identity-breach-response-breachwatch?utm_source=badge"><img src="https://serverdex.io/brand/badge.svg" alt="BreachWatch listed on Serverdex" width="123" height="40" loading="lazy"></a>
+  <div class="wrap">
+    <div class="foot-row">
+      <div>
+        <strong>BreachWatch</strong> · White-Label MSP Prospect Risk Dossier &amp; BEC Engine · Operated by Evelaina MB (Open Agents)<br>
+        Public DNS, TLS, Certificate Transparency, CISA KEV, and public security media only. We never sell or redistribute stolen credentials.
+        <div class="foot-links">
+          <a href="/docs">API Docs</a>
+          <a href="/guides/index">Guides</a>
+          <a href="/dmarc-checker">Email Auth Checker</a>
+          <a href="/.well-known/breachwatch-signing-key.json">Signing Key</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+        </div>
+      </div>
+      <div class="badges">
+        <a href="https://glama.ai/mcp/connectors/org.identity-breach-response/breachwatch" rel="noopener">Listed on Glama</a>
+        <a href="https://serverdex.io/server/org-identity-breach-response-breachwatch?utm_source=badge" rel="noopener"><img src="https://serverdex.io/brand/badge.svg" alt="BreachWatch listed on Serverdex" width="123" height="40" loading="lazy"></a>
+      </div>
+    </div>
+  </div>
 </footer>
-</main>
 </body>
 </html>

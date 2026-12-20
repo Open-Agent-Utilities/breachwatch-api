@@ -3,36 +3,78 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Guides and articles | BreachWatch</title>
-<meta name="description" content="Read about email authentication and certificate transparency.">
+<title>MSP Security, Email Auth &amp; BEC Guides | BreachWatch</title>
+<meta name="description" content="Practical technical guides for MSPs and security teams on white-label prospect risk dossiers, RFC 7208 SPF PermErrors, Google Workspace SPF, MX priority, and Certificate Transparency lookups.">
 <link rel="canonical" href="https://identity-breach-response.org/guides/index">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BreachWatch">
+<meta property="og:title" content="MSP Security, Email Auth &amp; BEC Guides | BreachWatch">
+<meta property="og:description" content="Technical guides on MSP prospect risk dossiers, SPF PermErrors, DMARC spoofing, MX record priority, and Certificate Transparency.">
+<meta property="og:url" content="https://identity-breach-response.org/guides/index">
+<meta property="og:image" content="https://identity-breach-response.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://identity-breach-response.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220h">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
 </head>
 <body>
 <header><div class="frame header">
 <a class="brand" href="/">BreachWatch</a>
-<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index" aria-current="page">Guides</a></nav>
 </div></header>
 <main class="article">
-<h1>Guides and articles</h1>
-<p>Read about email authentication and certificate transparency.</p>
+<h1>MSP security &amp; email authentication guides</h1>
+<p class="lede">Field-tested references on passive MSP prospect risk dossiers, RFC 7208 SPF evaluation, DMARC spoofing defense, MX routing, and Certificate Transparency.</p>
 
-<h2>Articles</h2>
-<ul>
-<li><a href="/blog/crt-sh-alternative">crt.sh alternatives for listing CT subdomains</a><br>
-Compare four tools for subdomain discovery and certificate monitoring, by API, CLI, MCP or alerts.</li>
-<li><a href="/blog/google-spf-record">Google SPF record for Google Workspace</a><br>
-Copy the Google SPF record for Google Workspace, add it to your domain’s DNS, keep other senders authorized and check the published TXT value.</li>
-<li><a href="/blog/mx-record-priority">Which MX record priority comes first, 0 or 10?</a><br>
-Check which mail server senders try first and what happens when two servers share the same priority.</li>
-<li><a href="/blog/spf-permerror">SPF PermError: causes and how to fix them</a><br>
-SPF PermError means your record cannot be evaluated. Find the cause (duplicate records, syntax error, over 10 lookups) and fix it step by step.</li>
-</ul>
+<section class="guides-hero" aria-labelledby="flagship-guide">
+<span class="tag">Flagship MSP Playbook</span>
+<h2 id="flagship-guide"><a href="/blog/msp-prospect-security-assessment-bec-dossier">How to run a white-label MSP prospect security dossier for BEC and DMARC risk</a></h2>
+<p>Turn a 60-second passive lookup into a defensible presales report: recursive RFC 7208 SPF lookup counts, DMARC spoofing grades, non-FUD CISA KEV correlation, CT shadow hosts, and Ed25519 signed receipts.</p>
+<a class="btn-link" href="/blog/msp-prospect-security-assessment-bec-dossier">Read the MSP Dossier guide</a>
+</section>
+
+<h2>Technical deep dives</h2>
+<div class="guides-grid">
+<article class="guide-card">
+<div>
+<h3><a href="/blog/spf-permerror">SPF PermError: causes and how to fix them</a></h3>
+<p>Find and fix the five RFC 7208 PermError causes: duplicate SPF records, syntax faults, exceeding 10 DNS lookups, void lookups, and broken includes.</p>
+</div>
+<a class="read-more" href="/blog/spf-permerror">Read guide</a>
+</article>
+
+<article class="guide-card">
+<div>
+<h3><a href="/blog/google-spf-record">Google SPF record for Google Workspace</a></h3>
+<p>Copy the exact Google Workspace SPF record, merge third-party senders safely without creating duplicate TXT records, and verify <code>spf=pass</code> headers.</p>
+</div>
+<a class="read-more" href="/blog/google-spf-record">Read guide</a>
+</article>
+
+<article class="guide-card">
+<div>
+<h3><a href="/blog/mx-record-priority">Which MX record priority comes first, 0 or 10?</a></h3>
+<p>Understand how sending MTAs rank MX preferences, handle tied priorities, apply SMTP fallback rules, and publish null MX records for non-mail domains.</p>
+</div>
+<a class="read-more" href="/blog/mx-record-priority">Read guide</a>
+</article>
+
+<article class="guide-card">
+<div>
+<h3><a href="/blog/crt-sh-alternative">crt.sh alternatives for listing CT subdomains</a></h3>
+<p>Compare passive Certificate Transparency tools across REST APIs, keyless MCP servers, monitoring alerts, and open-source CLI pipelines.</p>
+</div>
+<a class="read-more" href="/blog/crt-sh-alternative">Read guide</a>
+</article>
+</div>
 </main>
 <footer><div class="frame footer">
 <span>BreachWatch, operated by Open Agents</span>
-<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+<nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
 </div></footer>
 </body>
 </html>

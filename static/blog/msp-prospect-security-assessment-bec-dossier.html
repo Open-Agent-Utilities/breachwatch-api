@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>White-Label MSP Prospect Security Assessment &amp; BEC Dossier Guide | BreachWatch</title>
+<meta name="description" content="How MSPs and vCISOs run a 60-second passive prospect security assessment covering RFC 7208 SPF PermErrors, DMARC spoofing risk, non-FUD CISA KEV exposure, and Ed25519 signed receipts.">
+<link rel="canonical" href="https://identity-breach-response.org/blog/msp-prospect-security-assessment-bec-dossier">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="BreachWatch">
+<meta property="og:title" content="White-Label MSP Prospect Security Assessment &amp; BEC Dossier Guide">
+<meta property="og:description" content="Run a non-intrusive MSP presales security dossier: RFC 7208 recursive SPF, DMARC spoofing grade, CISA KEV advisories without cloud-MX FUD, and signed Ed25519 evidence.">
+<meta property="og:url" content="https://identity-breach-response.org/blog/msp-prospect-security-assessment-bec-dossier">
+<meta property="og:image" content="https://identity-breach-response.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://identity-breach-response.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220h">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
+</head>
+<body>
+<header><div class="frame header">
+<a class="brand" href="/">BreachWatch</a>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a></nav>
+</div></header>
+<main class="article">
+<h1>How to run a white-label MSP prospect security dossier for BEC and DMARC risk</h1>
+<p class="lede">Most MSP discovery calls stall when a prospect says their IT setup is "fine." A passive, evidence-backed risk dossier turns abstract cyber risk into concrete findings in under 60 seconds, with zero active scanning and zero agent installation.</p>
+
+<h2>Why traditional presales security reports lose buyer trust</h2>
+<p>Generic external scanners often inflate urgency by throwing noisy port-scan alerts or accusing Microsoft 365 and Google Workspace domains of unpatched on-premise Exchange CVEs. A sharp CFO or IT director spots one false positive and stops trusting the entire report.</p>
+<p>An effective MSP prospect dossier focuses on verifiable public posture that directly maps to Business Email Compromise (BEC), wire-fraud spoofing, and shadow IT exposure, while explicitly stating what passive DNS and TLS checks can and cannot prove.</p>
+
+<h2>What a credible passive MSP prospect dossier checks</h2>
+<ol>
+<li><strong>RFC 7208 recursive SPF evaluation:</strong> Checking whether a TXT record starts with <code>v=spf1</code> is not enough. Real mail receivers fail SPF with a <code>PermError</code> when a domain publishes duplicate SPF records, exceeds 10 DNS-querying mechanisms across nested <code>include:</code> chains, hits more than 2 void lookups, or contains an include loop. Read our <a href="/blog/spf-permerror">SPF PermError breakdown</a> for exact fix syntax.</li>
+<li><strong>DMARC enforcement and subdomain inheritance:</strong> Distinguish between missing DMARC, monitoring-only <code>p=none</code> (which still allows exact-domain spoofing), <code>p=quarantine</code>, and <code>p=reject</code>. Also inspect <code>sp=</code> so attackers cannot spoof unmonitored subdomains.</li>
+<li><strong>Honest DKIM spot check plus transport hardening:</strong> Passive scanners cannot enumerate private DKIM selectors. Label missing selector hits honestly as <code>not_detected_in_common_selectors</code> rather than falsely claiming DKIM is broken. Pair this with MTA-STS, TLS-RPT, and BIMI checks.</li>
+<li><strong>Non-FUD CISA KEV advisories:</strong> Correlate exposed infrastructure against the official CISA Known Exploited Vulnerabilities (KEV) catalog, while explicitly suppressing on-premise Exchange Server CVEs whenever MX records route to Microsoft 365 (<code>protection.outlook.com</code>) or Google Workspace (<code>google.com</code>). Label any inferred stack advisory as <code>unconfirmed_verify_if_self_hosted</code>.</li>
+<li><strong>Certificate Transparency shadow hosts and TLS 443 health:</strong> Pull bounded CT subdomain highlights to spot forgotten <code>staging</code>, <code>vpn</code>, or <code>legacy</code> hosts, and check live port 443 certificate expiry and TLS protocol version.</li>
+<li><strong>Cryptographic audit receipt:</strong> Sign the normalized JSON findings with Ed25519 so the prospect's board, cyber insurer, or compliance lead can verify the exact timestamp and payload against a pinned public key.</li>
+</ol>
+
+<h2>Comparing MSP presales and domain risk tools (2026)</h2>
+<div class="compare">
+<table>
+<caption>Passive prospect risk dossier and email-security tools compared</caption>
+<thead><tr><th scope="col">Tool</th><th scope="col">Primary workflow</th><th scope="col">White-label &amp; API/MCP</th><th scope="col">Published pricing</th></tr></thead>
+<tbody>
+<tr><th scope="row">BreachWatch v2.0.0</th><td>Passive MSP prospect dossier (RFC 7208 SPF, DMARC, non-FUD CISA KEV, CT, Ed25519 receipt)</td><td>Print PDF white-label + REST + keyless MCP (15/day free)</td><td>EUR 49 / 99 / 199 per month</td></tr>
+<tr><th scope="row">PowerDMARC MSP</th><td>Managed DMARC aggregate/forensic reporting and hosted SPF flattening</td><td>Multi-tenant MSP portal + API</td><td>Custom MSP seat/domain pricing</td></tr>
+<tr><th scope="row">Guardz</th><td>Full SMB cyber defense suite (endpoint, email, cloud, cyber insurance)</td><td>MSP portal + prospecting report</td><td>Per-user MSP billing</td></tr>
+<tr><th scope="row">SecurityScorecard / UpGuard</th><td>Enterprise third-party vendor risk ratings (A-F) and questionnaires</td><td>Enterprise SaaS + API</td><td>Annual enterprise contracts</td></tr>
+<tr><th scope="row">DIY dig / OpenSSL scripts</th><td>Ad-hoc manual DNS and cert lookups</td><td>CLI only, manual formatting</td><td>Free (engineering time)</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Automate prospect dossiers inside Claude Code, Cursor, or PSA scripts</h2>
+<p>BreachWatch v2.0.0 exposes 6 read-only MCP tools keyless at <code>https://identity-breach-response.org/mcp</code> (15 calls per IP per UTC day, no API key required) so sales engineers and AI agents can pull a scored prospect dossier before a call or verify a signed receipt programmatically.</p>
+<pre><code>{
+  "mcpServers": {
+    "breachwatch": {
+      "url": "https://identity-breach-response.org/mcp"
+    }
+  }
+}</code></pre>
+<p>For automated CRM enrichment or white-label PDF generation in Python or CI pipelines, call <code>POST /v1/msp/dossier</code> with a Bearer key (or test interactively on the <a href="/">BreachWatch homepage</a> with zero signup):</p>
+<pre><code>curl -sS -X POST https://identity-breach-response.org/v1/msp/dossier \
+  -H "Authorization: Bearer $BW_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "domain": "prospect-domain.com",
+    "msp_brand": "Northstar Managed IT",
+    "msp_contact": "security@northstar-it.example",
+    "include_ct": true
+  }'</code></pre>
+<p>Every dossier includes copy-paste DNS remediation snippets (SPF, DMARC, MTA-STS), a deterministic 0-100 spoofing risk score, and an Ed25519 signature verifiable via <code>POST /v1/receipts/verify</code> against <code>/.well-known/breachwatch-signing-key.json</code>.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Does generating a prospect dossier send packets to the prospect's mail server?</h3>
+<p>No email is sent and no port scanning is performed. BreachWatch queries public DNS records, public Certificate Transparency logs, and performs a single standard TLS handshake on port 443 to read the public certificate chain.</p>
+<h3>Why does BreachWatch exclude Microsoft 365 and Google Workspace from Exchange KEV alerts?</h3>
+<p>Flagging a cloud-hosted Microsoft 365 tenant for an on-premise Exchange Server vulnerability is a classic scanner false positive. Suppressing cloud-MX false positives keeps your presales report technically defensible in front of an internal IT team.</p>
+<h3>Can I verify a dossier receipt offline without trusting an API response?</h3>
+<p>Yes. Fetch the pinned Ed25519 public key from <code>/.well-known/breachwatch-signing-key.json</code> and verify the signature over the canonical JSON payload, or call <code>POST /v1/receipts/verify</code> which reports <code>issuer_key_pinned: true</code>.</p>
+<h3>What if I only need a quick one-off SPF and DMARC check?</h3>
+<p>Use our free <a href="/dmarc-checker">Email Authentication Checker</a> for instant SPF, DMARC, DKIM selector, and MX inspection, then jump straight into the full white-label MSP Risk Dossier when you need a client-ready PDF.</p>
+</section>
+
+<section class="product-block" aria-labelledby="pb-msp">
+<div>
+<h2 id="pb-msp">Generate a white-label MSP Risk Dossier now</h2>
+<p>Run a live passive assessment on any domain or load our synthetic spoofable prospect demo, add your MSP branding, verify the Ed25519 signature live, and print to PDF. Paid plans start at EUR 49/mo for 1,000 dossiers and 25 monitored clients.</p>
+<a class="cta" href="/">Open the live MSP Dossier tool</a>
+</div>
+<pre>POST /mcp -> bw_prospect_dossier
+{
+  "domain": "northwind-logistics.example",
+  "grade": "F",
+  "risk_band": "CRITICAL_SPOOFABLE",
+  "spf": {"lookup_count": 12, "permerror": true},
+  "dmarc": {"policy": "none"},
+  "receipt": {"issuer_key_pinned": true}
+}</pre>
+</section>
+</main>
+<footer><div class="frame footer">
+<span>BreachWatch, operated by Open Agents</span>
+<nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></footer>
+</body>
+</html>

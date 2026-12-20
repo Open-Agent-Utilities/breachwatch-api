@@ -18,12 +18,13 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://identity-breach-response.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css?v=2">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220h">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
 </head>
 <body>
 <header><div class="frame header">
 <a class="brand" href="/">BreachWatch</a>
-<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a></nav>
+<nav aria-label="Main"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a></nav>
 </div></header>
 <main class="article">
 <h1>SPF PermError: causes and how to fix them</h1>
@@ -49,21 +50,23 @@
 </table>
 </div>
 
-<section class="product-block" aria-labelledby="pb-h">
+<section class="product-block" aria-labelledby="pb-h2">
 <div>
-<h2 id="pb-h">Check SPF on any domain in one call</h2>
-<p>BreachWatch audits a domain's mail setup, including whether an SPF record is present, over REST or MCP. A free key needs only an email address.</p>
-<a class="cta" href="https://identity-breach-response.org/">See how BreachWatch works</a>
+<h2 id="pb-h2">Count RFC 7208 SPF lookups &amp; grade BEC risk</h2>
+<p>Generate a white-label MSP Prospect Risk Dossier on the homepage or call <code>bw_prospect_dossier</code> over keyless MCP (15 free calls/day). BreachWatch evaluates nested SPF includes, DMARC spoofing risk, and TLS health with an Ed25519 signed receipt. See our <a href="/blog/msp-prospect-security-assessment-bec-dossier">MSP Dossier guide</a>.</p>
+<a class="cta" href="/">Run a free MSP Dossier</a>
 </div>
-<pre>GET /v1/exposure/acme.com/audit
+<pre>POST /v1/msp/dossier
 {
   "domain": "acme.com",
-  "mx": ["10 mail.acme.com"],
-  "spf_present": false,
-  "dmarc_record": [],
-  "tls": {"has_tls": true, "days_remaining": 12, "expiring_soon": true},
-  "posture_flags": ["no-spf", "no-dmarc", "tls-expiring"],
-  "notes": ["inbound spoofing of your domain is possible", ...]
+  "grade": "F",
+  "spf": {
+    "lookup_count": 12,
+    "void_lookups": 3,
+    "permerror": true,
+    "reasons": ["exceeds_10_dns_lookups"]
+  },
+  "dmarc": {"policy": "none"}
 }</pre>
 </section>
 
@@ -124,7 +127,7 @@ example.com.  TXT  "v=spf1 include:_spf.mail.example.net -all"</pre>
 <h2>Check and verify the fix</h2>
 <ol>
 <li>Run the free <a href="/dmarc-checker">email authentication checker</a> on the domain and read the SPF result.</li>
-<li>For scripts and agents, call <code>GET /v1/exposure/{domain}/audit</code> with a Bearer key. The response carries <code>spf_present</code> and <code>posture_flags</code>. It reports whether an SPF record is present, not how many lookups it uses, so count lookups yourself using the section above.</li>
+<li>For MSP presales and AI agents, run <code>bw_prospect_dossier</code> over keyless MCP at <code>/mcp</code> (15 free calls/IP/UTC-day) or call <code>POST /v1/msp/dossier</code>. BreachWatch v2.0.0 runs an RFC 7208 recursive SPF evaluator that counts nested DNS lookups, flags duplicate <code>v=spf1</code> records, catches void lookups and include loops, and returns copy-paste DNS fixes.</li>
 <li>After publishing, confirm the new TXT value with the DNS propagation check (<code>bw_dns_propagation</code> over MCP, or <code>POST /v1/dns/propagation</code>). It compares the exact TXT text across public resolvers and authoritative servers. See the <a href="/docs">API docs</a>.</li>
 </ol>
 <p>These results are sampled observations at a stated time. They do not prove that mail reaches an inbox.</p>
@@ -161,7 +164,7 @@ example.com.  TXT  "v=spf1 include:_spf.mail.example.net -all"</pre>
 </main>
 <footer><div class="frame footer">
 <span>BreachWatch, operated by Open Agents</span>
-<nav aria-label="Footer"><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+<nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/dmarc-checker">Email checker</a><a href="/guides/index">Guides</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
 </div></footer>
 </body>
 </html>

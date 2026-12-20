@@ -1,148 +1,232 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<link rel="canonical" href="https://identity-breach-response.org/docs">
-<meta name="description" content="BreachWatch API and MCP tools for breach news, email authentication, DNS propagation and email routing">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BreachWatch API Documentation</title>
-<style>
-body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#1a1626;background:#faf8ff;max-width:860px;margin:0 auto;padding:24px}
-header{border-bottom:1px solid #e6e1f2;padding:14px 0;display:flex;justify-content:space-between}
-a{color:#7c3aed;text-decoration:none}
-h1{margin:30px 0 8px;font-size:26px}
-h2{margin:26px 0 8px;font-size:20px}
-code{background:#eee9fa;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
-pre code{background:none;padding:0}
-#dns-propagation pre,#dns-cutover pre,#email-routing pre,#mta-sts pre,#mta-sts-policy-check pre,#tls-reporting pre,#mail-transport pre{white-space:pre-wrap;overflow-wrap:anywhere}
-pre{background:#191333;color:#e6e1fa;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
-.note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
-input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
-button{padding:10px 16px;background:#7c3aed;color:#fff;border:0;border-radius:6px;cursor:pointer}
-footer{border-top:1px solid #e6e1f2;margin-top:48px;padding:18px 0;color:#6b6680;font-size:13px}
-.method{display:inline-block;font-weight:700;font-size:12px;background:#ede9fe;color:#5b21b6;padding:2px 8px;border-radius:4px;margin-right:6px}
-
-.mcp-setup{max-width:100%;margin:1.75rem 0}
-.mcp-setup h2{margin:0 0 .45rem}
-.mcp-setup details{margin:.5rem 0}
-.mcp-setup details p{margin:.4rem 0}
-.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
-.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
-.mcp-url{overflow-wrap:anywhere}
-.mcp-compatible{margin-top:.65rem}
-</style>
-<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
+<title>BreachWatch v2.0 API &amp; MCP Documentation | MSP Risk Dossier Engine</title>
+<meta name="description" content="REST and keyless Streamable HTTP MCP docs for BreachWatch v2.0: White-Label MSP Prospect Risk Dossiers, RFC 7208 recursive SPF, BEC spoofing grading, CISA KEV advisories, and Ed25519 receipts.">
+<link rel="canonical" href="https://identity-breach-response.org/docs">
 <meta property="og:image" content="https://identity-breach-response.org/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:site_name" content="BreachWatch">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://identity-breach-response.org/docs">
-<meta property="og:title" content="BreachWatch API Documentation">
-<meta property="og:description" content="BreachWatch API and MCP tools for breach news, email authentication, DNS propagation and email routing">
+<meta property="og:title" content="BreachWatch v2.0 API &amp; MCP Documentation">
+<meta property="og:description" content="White-Label MSP Prospect Risk Dossier &amp; BEC Engine REST and keyless MCP docs.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="BreachWatch API Documentation">
-<meta name="twitter:description" content="BreachWatch API and MCP tools for breach news, email authentication, DNS propagation and email routing">
+<meta name="twitter:title" content="BreachWatch v2.0 API &amp; MCP Documentation">
+<meta name="twitter:description" content="White-Label MSP Prospect Risk Dossier &amp; BEC Engine REST and keyless MCP docs.">
 <meta name="twitter:image" content="https://identity-breach-response.org/og.png">
-</head>
-<body>
-<header><b>BreachWatch API Reference</b><a href="/">← home</a><a href="/guides/index">Guides</a></header>
-
-<main>
-<h1>Get a free key</h1>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "094efb4a372040a3b8ea961c698082a1"}'></script>
 <style>
-#verified-key-start button,#verified-key-confirm button{background:#16474a;color:#fff;border:0;border-radius:6px;padding:10px 14px;cursor:pointer}
-#verified-key-start input:not([type=checkbox]),#verified-key-confirm input{box-sizing:border-box;width:min(100%,26rem)}
+:root{--ink:#181426;--muted:#4d4663;--brand:#5b21b6;--brand-soft:#efe9fc;--line:#dfd8ee;--page:#f7f5fc;--paper:#ffffff}
+*{box-sizing:border-box}
+body{font:15.5px/1.65 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--page);margin:0}
+.wrap{max-width:920px;margin:0 auto;padding:0 20px}
+header{background:#ede7fa;border-bottom:1px solid var(--line);padding:14px 0}
+.head-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-weight:750;font-size:18px;color:var(--ink);text-decoration:none}
+nav{display:flex;gap:16px;flex-wrap:wrap}
+nav a{font-size:14px;font-weight:550;color:var(--brand);text-decoration:none}
+main{padding:28px 0 44px}
+h1{font-size:30px;letter-spacing:-.03em;margin:0 0 8px}
+h2{font-size:21px;letter-spacing:-.02em;margin:34px 0 10px;border-top:1px solid var(--line);padding-top:22px}
+h3{font-size:16.5px;margin:18px 0 6px}
+p{margin:8px 0}
+.muted{color:var(--muted)}
+a{color:var(--brand)}
+code{background:var(--brand-soft);padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+pre{background:#161029;color:#e3dafc;padding:14px 16px;border-radius:10px;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+pre code{background:transparent;color:inherit;padding:0}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#f1ecfa;font-weight:700;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand)}
+#verified-key-start button,#verified-key-confirm button{background:var(--brand);color:#fff;border:0;border-radius:7px;padding:10px 16px;font-weight:650;cursor:pointer}
+#verified-key-start input:not([type=checkbox]),#verified-key-confirm input{width:min(100%,26rem);padding:10px 12px;border:1px solid #b5a6d6;border-radius:7px;font:15px inherit}
 #verified-key-start input[type=checkbox]{width:auto}
 #verified-key-result{white-space:pre-wrap;overflow-wrap:anywhere}
+details{margin:10px 0}
+summary{cursor:pointer;font-weight:650}
+footer{border-top:1px solid var(--line);padding:20px 0 32px;color:var(--muted);font-size:13.5px}
 </style>
-<section class="mcp-setup" aria-labelledby="connect-agent">
-  <h2 id="connect-agent">Connect your agent</h2>
-  <p>MCP URL <code class="mcp-url">https://identity-breach-response.org/mcp</code></p>
-  <p id='mcp-key-hint'>Replace <code>YOUR_KEY</code> with your free API key.</p>
-  <details>
-    <summary>Claude Code</summary>
-    <p>Run this command in your terminal.</p>
-    <pre tabindex="0" data-key-config><code>claude mcp add --transport http breachwatch https://identity-breach-response.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
-  </details>
-  <details>
-    <summary>Cursor</summary>
-    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
-    <pre tabindex="0" data-key-config><code>{
-  &quot;mcpServers&quot;: {
-    &quot;breachwatch&quot;: {
-      &quot;url&quot;: &quot;https://identity-breach-response.org/mcp&quot;,
-      &quot;headers&quot;: {
-        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
+</head>
+<body>
+<header>
+  <div class="wrap head-row">
+    <a class="brand" href="/">BreachWatch v2.0</a>
+    <nav aria-label="Main">
+      <a href="/#dossier">Prospect Dossier</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="/guides/index">Guides</a>
+      <a href="/dmarc-checker">Email Auth</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>BreachWatch API &amp; MCP Documentation</h1>
+  <p class="muted">White-Label MSP Prospect Risk Dossier &amp; BEC Engine over REST and Streamable HTTP MCP (protocol <code>2025-03-26</code>). Six read-only MCP tools work immediately without an API key (15 calls/IP/UTC day). 100% public sources, zero stolen-credential resale.</p>
+
+  <section class="card mcp-setup" aria-labelledby="connect-agent">
+    <h2 id="connect-agent" style="border-top:0;padding-top:0;margin-top:0">1. Connect Your Agent (Keyless Trial Built In)</h2>
+    <p>MCP Endpoint: <code class="mcp-url">https://identity-breach-response.org/mcp</code> · Manifest: <a href="/.well-known/mcp-manifest.json"><code>/.well-known/mcp-manifest.json</code></a></p>
+    <p id="mcp-key-hint">Works immediately without headers for 15 read-only calls/day per IP. Add <code>Authorization: Bearer YOUR_KEY</code> for clean white-label MSP PDFs, monitored client drift watchlists, and production Ed25519 receipts.</p>
+    <details open>
+      <summary>Claude Code (Keyless)</summary>
+      <pre tabindex="0"><code>claude mcp add --transport http breachwatch https://identity-breach-response.org/mcp</code></pre>
+    </details>
+    <details>
+      <summary>Claude Code (With API Key)</summary>
+      <pre tabindex="0" data-key-config><code>claude mcp add --transport http breachwatch https://identity-breach-response.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+    </details>
+    <details>
+      <summary>Cursor (<code>mcp.json</code>)</summary>
+      <pre tabindex="0" data-key-config><code>{
+  "mcpServers": {
+    "breachwatch": {
+      "url": "https://identity-breach-response.org/mcp",
+      "headers": { "Authorization": "Bearer YOUR_KEY" }
     }
   }
 }</code></pre>
-  </details>
-  <details>
-    <summary>Claude Desktop</summary>
-    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
-    <pre tabindex="0" data-key-config><code>{
-  &quot;mcpServers&quot;: {
-    &quot;breachwatch&quot;: {
-      &quot;command&quot;: &quot;npx&quot;,
-      &quot;args&quot;: [
-        &quot;-y&quot;,
-        &quot;mcp-remote&quot;,
-        &quot;https://identity-breach-response.org/mcp&quot;,
-        &quot;--header&quot;,
-        &quot;Authorization:${AUTH_HEADER}&quot;
-      ],
-      &quot;env&quot;: {
-        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
+    </details>
+    <details>
+      <summary>Claude Desktop (<code>claude_desktop_config.json</code>)</summary>
+      <pre tabindex="0" data-key-config><code>{
+  "mcpServers": {
+    "breachwatch": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://identity-breach-response.org/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+      "env": { "AUTH_HEADER": "Bearer YOUR_KEY" }
     }
   }
 }</code></pre>
-  </details>
-  <p><strong>Start here</strong> with <code>bw_audit</code>.</p><p>To try the connection without spending a monthly call, run <code>bw_cutover_demo</code> first.</p>
-</section>
-<section id="get-access" aria-label="Verified free key signup">
-<p>We’ll email you an eight-character code to issue or replace a free API key.</p>
-<p>Look for the code from <code>access@verify.market-insight-global.com</code> (BreachWatch). If you already have a working key, you can keep using it until you confirm a replacement.</p>
-<p>The free allowance is per verified email address on this product. Plus-tagged addresses are treated as distinct addresses.</p>
-<form id="verified-key-start">
-  <p><label for="verified-key-email">Email address</label><br>
-    <input id="verified-key-email" type="email" required autocomplete="email" maxlength="254"></p>
-  <details>
-    <summary>Recover an older key</summary>
-    <p>Enter your old key to keep its quota and saved data. If this email has only been used for an older, unverified key, you can start a separate account.</p>
-    <p><label for="verified-key-legacy">Existing API key</label><br>
-      <input id="verified-key-legacy" type="password" maxlength="128" autocomplete="off"></p>
-    <p><label><input id="verified-key-fresh" type="checkbox"> Start a separate account</label></p>
-  </details>
-  <p><button type="submit">Email a code</button></p>
-</form>
-<form id="verified-key-confirm" hidden>
-  <p><label for="verified-key-code">Verification code</label><br>
-    <input id="verified-key-code" type="text" required maxlength="32" autocomplete="one-time-code" spellcheck="false"></p>
-  <p><button type="submit">Verify and get key</button> <button id="verified-key-restart" type="button">Start over</button></p>
-</form>
-<p id="verified-key-message" role="status" aria-live="polite"></p>
-<pre id="verified-key-result" hidden tabindex="0" aria-label="Your new API key"></pre>
-<section id="mcp-first-call" class="mcp-call" hidden aria-labelledby="mcp-first-call-title">
-  <h2 id="mcp-first-call-title">Make your first call</h2>
-  <p>Run <code>bw_cutover_demo</code> from your MCP client, or try it in your terminal.</p>
-  <pre tabindex="0" data-key-config><code>curl https://identity-breach-response.org/mcp \
-  -H &quot;Authorization: Bearer YOUR_KEY&quot; \
-  -H &quot;Content-Type: application/json&quot; \
-  --data &#x27;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:{&quot;name&quot;:&quot;bw_cutover_demo&quot;,&quot;arguments&quot;:{&quot;scenario&quot;:&quot;dns_match&quot;}}}&#x27;</code></pre>
-</section>
-<details>
-  <summary>Request a key from an agent or script</summary>
-  <p>POST a JSON object with <code>email</code> to <code>/keys/self-serve</code>. With the returned
-    <code>data.challenge_id</code> and the code from your mailbox, POST <code>challenge_id</code> and
-    <code>code</code> to <code>/keys/self-serve/confirm</code>. Save <code>data.api_key</code>
-    and use it in the <code>Authorization: Bearer</code> header. Verified recovery replaces the
-    previous verified key and keeps its remaining quota.</p>
-</details>
-</section>
+    </details>
+  </section>
+
+  <h2>2. Focused MCP v2.0.0 Tools (8 Tools)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tool Name</th><th>Auth</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>bw_prospect_dossier</code></td><td><span class="pill">Keyless OK</span></td><td>Generate a white-label MSP prospect risk dossier: RFC 7208 recursive SPF, DMARC/BEC spoofing grade, common-selector DKIM spot-check, MTA-STS/TLS-RPT, TLS 443, shadow CT subdomains, zero-FUD CISA KEV advisories, DNS fixes, and Ed25519 receipt.</td></tr>
+        <tr><td><code>bw_verify_receipt</code></td><td><span class="pill">Keyless OK</span></td><td>Verify a BreachWatch Ed25519 <code>signed_receipt</code> against the published issuer key (returns explicit <code>issuer_key_pinned</code>).</td></tr>
+        <tr><td><code>bw_email_auth</code></td><td><span class="pill">Keyless OK</span></td><td>Inspect published DMARC, SPF, MX, and optional custom DKIM selector records.</td></tr>
+        <tr><td><code>bw_dns_propagation</code></td><td><span class="pill">Keyless OK</span></td><td>Check TXT, MX, CNAME, A, or AAAA propagation across public resolvers.</td></tr>
+        <tr><td><code>bw_cutover_demo</code></td><td><span class="pill">Keyless OK</span></td><td>Run a deterministic synthetic DNS/DMARC cutover demo (uses zero quota).</td></tr>
+        <tr><td><code>bw_news</code></td><td><span class="pill">Keyless OK</span></td><td>Search public security-media RSS feeds for breach and ransomware headlines.</td></tr>
+        <tr><td><code>bw_msp_clients</code></td><td>Bearer Key</td><td>Add, list, delete, or run drift checks across saved MSP client domains.</td></tr>
+        <tr><td><code>bw_account_status</code></td><td>Bearer Key</td><td>Zero-cost check returning plan tier, monthly remaining dossiers, client limit, white-label mode, and upgrade URL.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>3. Honest External Scope &amp; Offline Ed25519 Receipt Verification</h2>
+  <p>BreachWatch uses strictly public DNS, TLS, Certificate Transparency, CISA KEV (1,861+ CVEs refreshed daily), and security-media RSS sources. Custom DKIM selectors cannot be enumerated externally (reported honestly as <code>not_detected_in_common_selectors</code>), and cloud-hosted MX records (Microsoft 365 / Google Workspace) never trigger on-prem mail-server KEV FUD. Public signing key: <a href="/.well-known/breachwatch-signing-key.json"><code>/.well-known/breachwatch-signing-key.json</code></a>.</p>
+
+  <h3>Python (<code>httpx</code> + <code>cryptography</code>)</h3>
+  <pre><code>import base64, json, httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+key_doc = httpx.get(
+    "https://identity-breach-response.org/.well-known/breachwatch-signing-key.json",
+    headers={"User-Agent": "dossier-verifier/1.0"},
+).json()
+pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(key_doc["public_key_b64"]))
+
+body = {k: v for k, v in receipt.items() if k not in ("signature_b64", "verify_url")}
+canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+pub.verify(base64.b64decode(receipt["signature_b64"]), canonical)
+print("Dossier receipt verified:", receipt["receipt_id"], receipt["grade"], receipt["bec_verdict"])</code></pre>
+
+  <h3>Node.js (built-in <code>node:crypto</code>)</h3>
+  <pre><code>import crypto from "node:crypto";
+
+const keyDoc = await fetch("https://identity-breach-response.org/.well-known/breachwatch-signing-key.json").then(r => r.json());
+const { signature_b64, verify_url, ...body } = receipt;
+const canonical = JSON.stringify(Object.fromEntries(Object.entries(body).sort(([a], [b]) => a.localeCompare(b))));
+const ok = crypto.verify(
+  null,
+  Buffer.from(canonical, "utf8"),
+  crypto.createPublicKey(keyDoc.public_key_pem),
+  Buffer.from(signature_b64, "base64")
+);
+console.log("Dossier receipt verified:", ok);</code></pre>
+
+  <h2>4. REST Endpoints Reference</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Endpoint</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>POST /v1/msp/dossier</code></td><td>Generate a white-label MSP prospect risk dossier + Ed25519 signed receipt.</td></tr>
+        <tr><td><code>POST /v1/receipts/verify</code></td><td>Free cryptographic verification of any BreachWatch <code>signed_receipt</code> (includes <code>issuer_key_pinned</code>).</td></tr>
+        <tr><td><code>GET / POST / DELETE /v1/msp/clients</code></td><td>Save and manage MSP client domains with baseline SPF/DMARC/MTA-STS/TLS fingerprints.</td></tr>
+        <tr><td><code>POST /v1/msp/clients/check</code></td><td>Run drift checks across saved MSP client domains and flag grade/verdict regressions.</td></tr>
+        <tr><td><code>POST /v1/email/auth-check</code> &amp; <code>/v1/dns/propagation</code></td><td>Email auth and DNS propagation checks.</td></tr>
+        <tr><td><code>GET /v1/breaches/{feed,search}</code> &amp; <code>/v1/exposure/{domain}/audit</code></td><td>Legacy breach-news and passive exposure routes preserved for backward compatibility.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <section id="get-access" class="card" aria-label="Verified free key signup">
+    <h2 style="border-top:0;padding-top:0;margin-top:0">5. Get a Free Verified API Key</h2>
+    <p>We will email you an eight-character code from <code>access@verify.market-insight-global.com</code> (BreachWatch) to issue or replace a free API key (20 calls/month, no credit card).</p>
+    <form id="verified-key-start">
+      <p><label for="verified-key-email">Email address</label><br>
+        <input id="verified-key-email" type="email" required autocomplete="email" maxlength="254"></p>
+      <details>
+        <summary>Recover an older key</summary>
+        <p><label for="verified-key-legacy">Existing API key</label><br>
+          <input id="verified-key-legacy" type="password" maxlength="128" autocomplete="off"></p>
+        <p><label><input id="verified-key-fresh" type="checkbox"> Start a separate account</label></p>
+      </details>
+      <p><button type="submit">Email a code</button></p>
+    </form>
+    <form id="verified-key-confirm" hidden>
+      <p><label for="verified-key-code">Verification code</label><br>
+        <input id="verified-key-code" type="text" required maxlength="32" autocomplete="one-time-code" spellcheck="false"></p>
+      <p><button type="submit">Verify and get key</button> <button id="verified-key-restart" type="button">Start over</button></p>
+    </form>
+    <p id="verified-key-message" role="status" aria-live="polite"></p>
+    <pre id="verified-key-result" hidden tabindex="0" aria-label="Your new API key"></pre>
+    <section id="mcp-first-call" class="mcp-call" hidden aria-labelledby="mcp-first-call-title">
+      <h3 id="mcp-first-call-title">Make your first authenticated call</h3>
+      <pre tabindex="0" data-key-config><code>curl -sS https://identity-breach-response.org/v1/msp/dossier \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  --data '{"domain":"stripe.com","msp_brand_name":"Apex Cyber MSP"}'</code></pre>
+    </section>
+  </section>
+
+  <section aria-labelledby="paid-plans">
+    <h2 id="paid-plans">6. Paid Monthly Plans (EUR)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Plan</th><th>Monthly Price</th><th>Dossiers / Month</th><th>Monitored Clients</th><th>White-Label PDF</th><th>Ed25519 Mode</th></tr></thead>
+        <tbody>
+          <tr><td>Scout Free</td><td>€0</td><td>20 (+15 keyless MCP/day)</td><td>1</td><td>Watermarked</td><td><code>trial</code></td></tr>
+          <tr><td>Starter</td><td>€49/mo (~$53 USD)</td><td>1,000</td><td>25</td><td>Clean white-label</td><td><code>production</code></td></tr>
+          <tr><td>Builder</td><td>€99/mo (~$107 USD)</td><td>5,000</td><td>100</td><td>Clean white-label</td><td><code>production</code></td></tr>
+          <tr><td>Pro</td><td>€199/mo (~$216 USD)</td><td>25,000</td><td>500</td><td>Clean white-label</td><td><code>production</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><a href="/#pricing">Compare plans &amp; subscribe</a> · Official MCP Registry: <a href="https://registry.modelcontextprotocol.io/v0.1/servers/org.identity-breach-response%2Fbreachwatch/versions/latest"><code>org.identity-breach-response/breachwatch</code></a> · <a href="https://glama.ai/mcp/connectors/org.identity-breach-response/breachwatch">Glama listing</a> · <a href="https://serverdex.io/server/org-identity-breach-response-breachwatch?utm_source=badge">Serverdex listing</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    BreachWatch · Operated by Evelaina MB (Open Agents) · <a href="/guides/index">Guides</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+  </div>
+</footer>
+
 <script>
 (() => {
   const start = document.getElementById("verified-key-start");
@@ -153,13 +237,11 @@ footer{border-top:1px solid #e6e1f2;margin-top:48px;padding:18px 0;color:#6b6680
   const code = document.getElementById("verified-key-code");
   const message = document.getElementById("verified-key-message");
   const result = document.getElementById("verified-key-result");
-  const setup = document.querySelector(".mcp-setup");
   const hint = document.getElementById("mcp-key-hint");
   const hintText = hint.textContent;
   const firstCall = document.getElementById("mcp-first-call");
   const restart = document.getElementById("verified-key-restart");
-  const snippets = Array.from(document.querySelectorAll("[data-key-config] code"),
-    (node) => [node, node.textContent]);
+  const snippets = Array.from(document.querySelectorAll("[data-key-config] code"), n => [n, n.textContent]);
   let challenge;
 
   function showSetup(key) {
@@ -168,17 +250,15 @@ footer{border-top:1px solid #e6e1f2;margin-top:48px;padding:18px 0;color:#6b6680
     }
     hint.textContent = key ? "Your key is filled in below. Keep this configuration private." : hintText;
     firstCall.hidden = !key;
-    if (key) firstCall.before(setup);
-    else document.getElementById("get-access").before(setup);
   }
   const errors = {
     invalid_email: "Enter a valid email address.",
     verification_rate_limited: "Please wait before requesting another code.",
-    verification_daily_limit: "Today’s verification email limit has been reached. Try again after midnight UTC.",
-    verification_invalid: "The code is incorrect, expired or already used. Check it or select Start over to request a new one.",
+    verification_daily_limit: "Today's verification email limit has been reached. Try again after midnight UTC.",
+    verification_invalid: "The code is incorrect, expired, or already used. Check it or select Start over.",
     key_recovery_unavailable: "This account or key could not be recovered.",
     verified_account_already_exists: "This email already has a verified key. Start over without the separate-account option to replace it.",
-    legacy_recovery_choice_required: "To keep your older key’s quota and data, start over and provide it. You can also choose to start a separate account.",
+    legacy_recovery_choice_required: "To keep your older key's quota and data, start over and provide it, or choose a separate account.",
     invalid_recovery_choice: "Provide an existing key or choose to start a separate account."
   };
   async function post(url, body) {
@@ -199,209 +279,37 @@ footer{border-top:1px solid #e6e1f2;margin-top:48px;padding:18px 0;color:#6b6680
     return output.data;
   }
   function reset() {
-    challenge = undefined;
-    code.value = "";
-    result.textContent = "";
-    result.hidden = true;
-    showSetup();
-    message.textContent = "";
-    confirm.hidden = true;
-    start.hidden = false;
-    email.focus();
+    challenge = undefined; code.value = ""; result.textContent = ""; result.hidden = true;
+    showSetup(); message.textContent = ""; confirm.hidden = true; start.hidden = false; email.focus();
   }
   restart.addEventListener("click", reset);
-  start.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = event.submitter;
-    button.disabled = true;
-    message.textContent = "Requesting a verification code…";
-    result.textContent = "";
-    result.hidden = true;
-    showSetup();
+  start.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true;
+    message.textContent = "Requesting a verification code...";
+    result.textContent = ""; result.hidden = true; showSetup();
     try {
       const body = {email: email.value.trim()};
       if (legacy.value) body.legacy_key = legacy.value.trim();
       if (fresh.checked) body.start_fresh = true;
       challenge = (await post("/keys/self-serve", body)).challenge_id;
-      legacy.value = "";
-      start.hidden = true;
-      confirm.hidden = false;
+      legacy.value = ""; start.hidden = true; confirm.hidden = false;
       message.textContent = "Check your inbox and enter the code within 15 minutes.";
       code.focus();
-    } catch (error) {
-      message.textContent = error.message;
-    } finally {
-      button.disabled = false;
-    }
+    } catch (err) { message.textContent = err.message; } finally { btn.disabled = false; }
   });
-  confirm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = event.submitter;
-    button.disabled = true;
-    restart.disabled = true;
-    message.textContent = "Verifying your code…";
+  confirm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true; restart.disabled = true;
+    message.textContent = "Verifying your code...";
     try {
       const data = await post("/keys/self-serve/confirm", {challenge_id: challenge, code: code.value.trim()});
-      challenge = undefined;
-      code.value = "";
-      confirm.hidden = true;
+      challenge = undefined; code.value = ""; confirm.hidden = true;
       message.textContent = "Copy your new API key now and save it somewhere secure.";
-      result.textContent = data.api_key;
-      result.hidden = false;
-      showSetup(data.api_key);
-      result.focus();
-    } catch (error) {
-      message.textContent = error.message;
-    } finally {
-      button.disabled = false;
-      restart.disabled = false;
-    }
+      result.textContent = data.api_key; result.hidden = false; showSetup(data.api_key); result.focus();
+    } catch (err) { message.textContent = err.message; } finally { btn.disabled = false; restart.disabled = false; }
   });
 })();
 </script>
-
-<h2>Endpoints</h2>
-<p><span class="method">GET</span> <b>/v1/breaches/feed?limit=20</b> — Latest breach/incident headlines from security media. Set the limit from 1 to 100. Free calls return at most 10. The receipt includes current, stale or unknown source observations.</p>
-<p><span class="method">GET</span> <b>/v1/breaches/search?q=company-or-domain</b> — Keyword search across headlines mentioning your term. Source coverage distinguishes a recent empty result from an unavailable feed.</p>
-<p><span class="method">GET</span> <b>/v1/exposure/{domain}/audit?ct=1</b> — Passive posture audit: MX, SPF, DMARC, TLS expiry, CT subdomain mapping (ct=1 on paid tiers). Cached 24h free or 1h paid. Unknown DNS, TLS or requested CT evidence refreshes after five minutes.</p>
-<p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","keywords":["Acme Corp","acme.com"]}</code> — watchlist for daily digests.</p>
-
-<h2>Auth</h2>
-<pre>Authorization: Bearer bw_YOUR_KEY</pre>
-<p>Headers on metered calls: <code>X-QuotaRemaining</code>, <code>X-BW-Tier</code>.</p>
-
-<h2>What this API does NOT do</h2>
-<p>We do not sell stolen credentials or claim access to hacked password dumps.
-Everything derives from public reporting and passive outside-in scans of DNS/TLS/certificates.</p>
-
-<h2>MCP</h2>
-<p>Connect to <a href="/mcp"><code>/mcp</code></a>. The <a href="/.well-known/mcp-manifest.json">manifest</a> lists <code>bw_audit</code>, <code>bw_news</code>, <code>bw_email_auth</code>, <code>bw_dns_propagation</code>, <a href="#dns-cutover"><code>bw_cutover_verify</code></a>, <a href="#cutover-demo"><code>bw_cutover_demo</code></a>, <code>bw_email_routing</code>, <code>bw_mta_sts_discovery</code>, <code>bw_mta_sts_policy_check</code>, <code>bw_mta_sts_serving_proof</code>, <code>bw_tls_reporting_discovery</code>, <code>bw_mail_transport</code>, and <code>bw_nextjs_advisory</code>.</p>
-
-<!-- public-tools-start -->
-<section id="dns-propagation" tabindex="-1"><h2>DNS propagation</h2>
-<p>After publishing a TXT, MX, CNAME, A, or AAAA change, call <code>bw_dns_propagation</code> from an agent or send the same JSON to <code>POST /v1/dns/propagation</code> with your BreachWatch key.</p>
-<pre><code>{
-  "name": "_dmarc.example.com",
-  "type": "TXT",
-  "expected": "v=DMARC1; p=reject"
-}</code></pre>
-<pre><code>{
-  "name": "example.com",
-  "type": "MX",
-  "expected": {
-    "priority": 10,
-    "exchange": "mail.example.com"
-  }
-}</code></pre>
-<pre><code>{
-  "name": "selector1._domainkey.example.com",
-  "type": "CNAME",
-  "expected": "selector1.example._domainkey.provider.example.org"
-}</code></pre>
-<p>For hosted DKIM or service aliases, send the immediate CNAME target as text. Matching ignores case and a trailing dot. The check stops at the record owner and does not follow the target.</p>
-<pre><code>{
-  "name": "example.com",
-  "type": "AAAA",
-  "expected": "2001:db8::10"
-}</code></pre>
-<p>For a cutover, use <code>A</code> with one IPv4 address or <code>AAAA</code> with one IPv6 address. The result shows same-type addresses and TTLs at the exact owner. Matching accepts equivalent IPv6 spellings.</p>
-<p>Each result records the lookup time and tells you which of the sampled servers saw the expected record. It includes the observed values, answer TTLs, and an unknown status when a DNS reply could not be verified. Retest with the same arguments and keep the JSON to compare results.</p>
-<p>The sample includes Cloudflare Public DNS, Google Public DNS and up to two authoritative servers with public IPv4 addresses. Recursive answers can be cached. TXT matches the exact text with DNS string fragments joined. MX matches priority and exchange. Other TXT, MX, A, or AAAA values of the same type can coexist.</p></section>
-<section id="cutover-demo" tabindex="-1"><h2>Try a cutover with sample data</h2>
-<p>Call <code>bw_cutover_demo</code> over MCP, or send the same JSON with your BreachWatch key to <code>POST /v1/dns/cutover-demo</code>. A valid key is required and the demo uses no monthly calls.</p>
-<pre><code>{"scenario":"dns_match"}</code></pre>
-<ul>
-  <li><code>dns_match</code> shows all three DNS rules matching.</li>
-  <li><code>dns_mismatch</code> shows a DMARC policy that differs from the expected value.</li>
-  <li><code>dmarc_comparable</code> shows an alignment change between two comparable report windows.</li>
-  <li><code>dmarc_inconclusive</code> shows too few messages to calculate an alignment change.</li>
-</ul>
-<p>Every receipt is labelled <code>synthetic_fixture</code>. The demo uses zero monthly calls and requires an active key with quota remaining. It runs without a DNS edit or report upload. For a real cutover, <a href="#dns-cutover">prove control of the exact zone</a> before sending a DNS plan or DMARC reports.</p>
-</section>
-<section id="dns-cutover" tabindex="-1"><h2>DNS cutover verification</h2>
-<p>Call <code>bw_cutover_verify</code> or <code>POST /v1/dns/cutover</code> with your BreachWatch key. To get a TXT challenge, send only the exact zone:</p>
-<pre>{"zone":"example.com"}</pre>
-<p>Add the returned <code>authorization.challenge</code> as an additional TXT record at the zone apex (often shown as <code>@</code>). Leave existing TXT records in place. The challenge is valid for 24 hours and applies to this key and zone. Retries reuse it until expiry. Once the TXT is visible, use the same key to send three to five unique expectations. Use <code>null</code> to expect an absent record:</p>
-<pre>{
-  "zone": "example.com",
-  "rules": [
-    {"name": "_change.example.com", "type": "TXT", "expected": "v2"},
-    {"name": "_control.example.com", "type": "TXT", "expected": "stable"},
-    {"name": "_retired.example.com", "type": "TXT", "expected": null}
-  ]
-}</pre>
-<p>Check <code>authorization.status</code>. A <code>verified</code> response to a plan contains a receipt. A <code>required</code> response returns a TXT challenge. <code>not_zone_apex</code> means the exact zone SOA could not be found. <code>unknown</code> means the proof lookup was inconclusive. The proof is checked on every plan request. If you remove the TXT record, access ends when the resolver stops serving its cached copy.</p>
-<p>Each receipt separates sampled authoritative servers from Cloudflare and Google Public DNS. Compare observed records, TTLs and unknown results. A lagging resolver flag describes a disagreement with sampled authority. A verified plan uses one quota unit when each rule has a usable DNS observation. Getting or retrying proof, and checks without usable evidence for every rule, use no quota. BreachWatch limits cutover attempts to eight per key per minute. The free plan includes 20 total API calls per month.</p>
-<p>Save the response's <code>data</code> object and send it as <code>previous_receipt</code> with the same plan to compare the DNS evidence. The comparison labels that baseline as caller-supplied and unverified. Remaining TTL and observation time are excluded from record-change decisions.</p></section>
-<section id="email-routing" tabindex="-1"><h2>Email syntax and routing</h2>
-<p>Call <code>bw_email_routing</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/routing</code>.</p>
-<pre><code>{
-  "email":
-    "postmaster@identity-breach-response.org"
-}</code></pre>
-<p>Syntax is checked locally. Public DNS distinguishes an explicit mail exchanger, an A or AAAA fallback, a null MX that declines email, and an unavailable or inconclusive result.</p>
-<p>The result shows the canonical domain and leaves mailbox status as <code>unknown</code>. DNS receives only the domain and advertised exchanger names.</p>
-</section>
-<section><h2>Public tools</h2><ul><li><a href="/dmarc-checker">Email authentication</a></li></ul><p>Agent example: call <code>bw_email_auth</code> with <code>{"domain":"example.com","selector":"google"}</code>. REST: <code>POST /v1/email/auth-check</code> with the same JSON and your API key. Omit <code>selector</code> for DMARC, SPF and MX. Set <code>refresh</code> to <code>true</code> to query again. After changing a record, use the <a href="#dns-propagation">DNS propagation check</a>. Use <a href="#email-routing">email syntax and routing</a> to preflight one address and <a href="#mta-sts">MTA-STS discovery</a> to read a domain's mail transport policy pointer.</p></section>
-
-<section id="mta-sts" tabindex="-1"><h2>MTA-STS discovery</h2>
-<p>Call <code>bw_mta_sts_discovery</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/mta-sts</code>.</p>
-<pre><code>{"domain":"example.com"}</code></pre>
-<p><code>published</code> includes the exact <code>policy_id</code>. Save it to compare with a later observation. The other results are <code>not_published</code> for an absent pointer, <code>invalid</code> for a malformed or conflicting pointer, and <code>unknown</code> when DNS cannot establish an answer.</p>
-<p>The response includes the queried name, the effective TXT owner when known and the observation time. The check uses one public DNS resolver. Use the <a href="#mta-sts-policy-check">MTA-STS policy and MX check</a> to validate supplied policy text against DNS.</p>
-<p>Use <a href="#tls-reporting">SMTP TLS reporting discovery</a> for reporting destinations or get both in one <a href="#mail-transport">mail transport receipt</a>.</p>
-</section>
-
-<section id="mta-sts-policy-check" tabindex="-1"><h2>MTA-STS policy and MX check</h2>
-<p>Call <code>bw_mta_sts_policy_check</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/mta-sts/policy-check</code>.</p>
-<pre><code>{"domain":"example.com","policy":"version: STSv1\nmode: none\nmax_age: 0"}</code></pre>
-<p>The receipt gives the policy mode, maximum age, and exact or wildcard rules. For <code>testing</code> and <code>enforce</code>, it shows which published MX hosts match. It reports null MX, confirmed absence, and unknown DNS separately. Invalid policy text and <code>mode: none</code> skip the lookup.</p>
-<p>Send up to 65536 UTF-8 bytes of policy text. This compares the supplied text with one public DNS view. Use <a href="#mta-sts-serving-proof">MTA-STS serving proof</a> to compare the live response with your receipt.</p>
-</section>
-
-<section id="mta-sts-serving-proof" tabindex="-1"><h2>MTA-STS serving proof</h2>
-<p>Call <code>bw_mta_sts_serving_proof</code> over MCP or send JSON with your BreachWatch key to <code>POST /v1/email/mta-sts/serving-proof</code>.</p>
-<ol>
-  <li>Send <code>{"domain":"example.com"}</code> and publish the returned TXT challenge at the exact record name. It expires at the reported UTC time.</li>
-  <li>Use the same key and send the domain with <code>expected_policy_sha256</code> from the supplied-text receipt.</li>
-</ol>
-<p>Each check verifies ownership and reads the standard HTTPS policy path. The result shows whether bytes match and whether the served policy parses. Line endings and whitespace affect the digest. DNS pointer and MX checks are separate.</p>
-</section>
-
-<section id="tls-reporting" tabindex="-1"><h2>SMTP TLS reporting discovery</h2>
-<p>Call <code>bw_tls_reporting_discovery</code> over MCP or send the same JSON with your BreachWatch key to <code>POST /v1/email/tls-reporting</code>.</p>
-<pre><code>{"domain":"example.com"}</code></pre>
-<p><code>published</code> includes the advertised <code>mailto</code> and HTTPS destinations. The other results are <code>not_published</code> for an absent record, <code>invalid</code> for a malformed or unusable record, and <code>unknown</code> when the result cannot be established.</p>
-<p>This reads the <code>_smtp._tls</code> TXT record from one public DNS resolver. It sends no reports and leaves destination availability unknown.</p>
-</section>
-<!-- public-tools-end -->
-<section id="mail-transport" tabindex="-1"><h2>Mail transport receipt</h2>
-<p>Call <code>bw_mail_transport</code> over MCP or send JSON with your BreachWatch key to <code>POST /v1/email/transport</code>.</p>
-<pre><code>{"domain":"example.com"}</code></pre>
-<p>The default receipt includes the MTA-STS DNS pointer and SMTP TLS reporting destinations. Add <code>policy</code> text for policy syntax and explicit MX coverage. Set <code>include_serving</code> to <code>true</code> with valid policy text to check the served copy. If the receipt returns a TXT challenge, publish it and retry with the same key.</p>
-<p>Each component has its own status, scope and observation time. If a checker is busy, the receipt includes the other results and a retry interval. Each completed receipt uses one call.</p>
-</section>
-
-<section id="nextjs-advisory" tabindex="-1"><h2>Next.js advisory applicability</h2>
-<p>Call <code>bw_nextjs_advisory</code> over MCP, or send the same JSON with your BreachWatch key to <code>POST /v1/advisories/nextjs</code>.</p>
-<p>Set <code>lockfile</code> to the contents of one npm <code>package-lock.json</code> (up to 128 KiB of UTF-8). The check covers the Next.js 15.5 range for <a href="https://github.com/advisories/GHSA-5j59-xgg2-r9c4">CVE-2025-67779</a>. It distinguishes the affected 15.5.8 version, the fix from 15.5.9 on that line, other versions and unresolved inventory.</p>
-<p>Supply <code>serving_evidence</code> only when you have a signed RemedyProof observation (up to 8000 UTF-8 bytes). An enrolled collector must match the caller and site. The lockfile and any verified serving version appear separately.</p>
-</section>
-<section id="client-key-setup"><h2>Set up an agent key</h2>
-<p>Official MCP Registry record: <a href="https://registry.modelcontextprotocol.io/v0.1/servers/org.identity-breach-response%2Fbreachwatch/versions/latest"><code>org.identity-breach-response/breachwatch</code></a>. <a href="https://glama.ai/mcp/connectors/org.identity-breach-response/breachwatch">Glama listing</a> · <a href="https://serverdex.io/server/org-identity-breach-response-breachwatch?utm_source=badge">Listed on Serverdex</a>.</p>
-<p id="monthly-quota">Call <code>bw_quota_status</code> over MCP with <code>{}</code> to read your monthly limit, remaining calls, and next reset at midnight UTC on the first day of the month. The tool uses zero calls and works with an active key even when your balance is zero.</p>
-<p>Request a mailbox code at <code>POST /keys/self-serve</code> and send the challenge ID and code to <code>POST /keys/self-serve/confirm</code>. Save the raw key in your client under <code>BREACHWATCH_API_KEY</code>. The HTTP request sends <code>Authorization: Bearer &lt;key&gt;</code>.</p>
-<p>The free plan has 20 metered calls per verified email address on this product each calendar month, resetting at midnight UTC. Confirming a replacement for the same verified free account retains its used quota and retires the previous key. DNS cutover proof is bound to the exact credential and zone. Use the same key while testing a cutover.</p></section>
-<section aria-labelledby="paid-plans">
-<h2 id="paid-plans">Paid plans</h2>
-<ul>
-<li>Starter, €9/month for 200 calls/month.</li>
-<li>Builder, €19/month for 500 calls/month.</li>
-<li>Pro, €49/month for 2,500 calls/month.</li>
-</ul>
-<p><a href="/#pricing">Compare plans</a> or <a href="mailto:support@market-insight-global.com">contact us</a> for more capacity.</p>
-</section>
-</main>
-<footer>BreachWatch · Open Agents · support@market-insight-global.com</footer>
 </body>
 </html>

@@ -876,10 +876,16 @@ async def ep_msp_clients_delete(dom: str, authpair: tuple = Depends(auth_dep)):
 
 
 @app.post("/v1/msp/clients/check")
-async def ep_msp_clients_check(request: Request, authpair: tuple = Depends(auth_dep)):
+async def ep_msp_clients_check(request: Request, offset: int = 0, limit: int = 25, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
+    offset = max(0, int(offset))
+    limit = max(1, min(50, int(limit)))
     with closing(conn()) as db:
-        saved = db.execute("SELECT domain, baseline_fp, baseline_grade, baseline_verdict FROM msp_clients WHERE owner_key_hash=? LIMIT 25", (row["key_hash"],)).fetchall()
+        total_clients = int(db.execute("SELECT COUNT(*) FROM msp_clients WHERE owner_key_hash=?", (row["key_hash"],)).fetchone()[0])
+        saved = db.execute(
+            "SELECT domain, baseline_fp, baseline_grade, baseline_verdict FROM msp_clients WHERE owner_key_hash=? ORDER BY domain ASC LIMIT ? OFFSET ?",
+            (row["key_hash"], limit, offset),
+        ).fetchall()
     sem = asyncio.Semaphore(4)
     async def _chk(r):
         async with sem:
@@ -896,7 +902,8 @@ async def ep_msp_clients_check(request: Request, authpair: tuple = Depends(auth_
             }
     results = await asyncio.gather(*[_chk(r) for r in saved])
     request.state.bw_key = row
-    return ok({"checked": len(results), "drifted_count": sum(1 for x in results if x["drifted"]), "results": results})
+    has_more = (offset + len(saved)) < total_clients
+    return ok({"checked": len(results), "total_clients": total_clients, "offset": offset, "limit": limit, "has_more": has_more, "next_offset": (offset + len(saved)) if has_more else None, "drifted_count": sum(1 for x in results if x["drifted"]), "results": results})
 
 
 _MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())

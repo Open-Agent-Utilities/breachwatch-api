@@ -161,7 +161,7 @@ class MspDossierTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(paid_catalog.price_euros("mig", "starter"), 29)
         self.assertEqual(paid_catalog.price_euros("registrylens", "starter"), 39)
         self.assertEqual(paid_catalog.price_euros("edgescope", "starter"), 49)
-        self.assertEqual(paid_catalog.price_euros("dropradar", "starter"), 9)
+        self.assertEqual(paid_catalog.price_euros("onchainwatch", "starter"), 9)
 
 
 if __name__ == "__main__":

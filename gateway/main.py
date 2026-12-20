@@ -34,6 +34,10 @@ from email.utils import parsedate_to_datetime
 from http.client import HTTPException as HTTPClientError
 from pathlib import Path
 
+import sys as _oa_sys
+if "/home/hermes/apps/_shared" not in _oa_sys.path:
+    _oa_sys.path.insert(0, "/home/hermes/apps/_shared")
+import rapidapi_auth, openapi_polish
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
@@ -195,6 +199,9 @@ def require_key(authorization: str | None = Header(default=None)):
 
 
 async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
+    rapid = rapidapi_auth.authenticate_rapidapi(request, "breachwatch", valid_tiers=("starter", "builder", "pro"))
+    if rapid is not None:
+        return rapid, 100_000
     row = require_key(authorization)
     row = await _paid_access.authorize(conn, row)
     hold = quota_admission.admit(conn, row["key_hash"], TIERS[row["tier"]]["monthly_quota"])
@@ -1364,3 +1371,6 @@ async def dmarc_cutover_matrix(request: Request, authpair: tuple = Depends(auth_
     if authorization["status"] == "verified" and any(xml is not None for documents in pairs.values() for xml in documents):
         await _charge_cutover(request, row)
     return ok(result)
+
+
+openapi_polish.polish_openapi(app, server_url="https://identity-breach-response.org", title="BreachWatch MSP Risk Dossier & BEC API", version="2.0.0", public_v1_paths=("/v1/receipts/verify",))
